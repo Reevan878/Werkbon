@@ -71,6 +71,7 @@ jobs:
           test "$(wc -l < .env | tr -d ' ')" = "2"
           ! grep -q 'SERVICE_ROLE\|SECRET' .env
       - run: npm run test:e2e
+      - run: npm run test:export
       - name: Opruimen
         if: always()
         run: |

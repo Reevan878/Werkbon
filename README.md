@@ -36,6 +36,12 @@ npx supabase db reset   # migraties + seed: 2 bedrijven, 200 werkbonnen, 7 demo-
 npm run dev             # http://127.0.0.1:4321
 ```
 
+Voor de wekelijkse export start je in een tweede terminal de Edge Function. Die krijgt de service-role-key automatisch als functiesecret en gebruikt hem nergens anders:
+
+```bash
+npx supabase functions serve export-week
+```
+
 ### Demo-accounts
 
 Wachtwoord van alle accounts: `Werkbon!2026`
@@ -141,11 +147,20 @@ Aanvullend:
 6. **Wat als iemand uit bedrijf B het pad van een foto van A kent of raadt?**
    De bucket is privaat en Storage-RLS koppelt elk object aan een zichtbare rij in `werkbon_fotos` en aan de rechten op de bon. B krijgt via de app-route `404`, via de publieke bucket-URL geen toegang en via de Storage API met eigen sessie een fout. De app gebruikt geen signed URL's en slaat er geen op in de database.
 
+## Wekelijkse export
+
+Een actieve eigenaar ziet op `/bonnen` één knop: **Goedgekeurde bonnen van deze week exporteren**. De knop downloadt één CSV (UTF-8, puntkomma, kolommen `bon_id`, `klant`, `omschrijving`, `uren`, `materiaal`, `goedgekeurd_op`) met alle bonnen van het eigen bedrijf die in de lopende kalenderweek (maandag 00:00 tot volgende maandag 00:00, `Europe/Amsterdam`) zijn goedgekeurd op `beoordeeld_op` en nog op `goedgekeurd` staan. Tekstvelden die met `=`, `+`, `-`, `@`, een tab of carriage return beginnen, krijgen een apostrof ervoor zodat spreadsheets ze niet als formule uitvoeren.
+
+- De database-RPC `exporteer_week` vergrendelt het bedrijf en de kandidaten, bouwt de CSV en zet elke bon in dezelfde transactie op `gefactureerd`, met de bestaande overgangslog. Een fout halverwege draait alles terug.
+- Twee gelijktijdige aanvragen leveren precies één `200` met bestand en één `409` zonder bonnen op. Een latere export in dezelfde week slaat gefactureerde bonnen over.
+- De Edge Function `export-week` is de enige plek met de service-role-key. Hij controleert zelf het bearer-token en het actieve eigenaarslidmaatschap van het gevraagde bedrijf; monteur, planner en een eigenaar van een ander bedrijf krijgen `403`.
+- De app gebruikt alleen de anon-key en het sessietoken van de gebruiker via de serverroute `/api/exporteer-week`. Er is geen exportgeschiedenis: het bestand wordt één keer geleverd.
+
 ## Beveiliging in het kort
 
 - RLS staat aan op alle domeintabellen: `bedrijven`, `profielen`, `lidmaatschappen`, `werkbonnen`, `werkbon_overgangen` en `werkbon_fotos`. `anon` heeft alleen SELECT-rechten en geen policies, dus krijgt altijd 0 rijen; `authenticated` krijgt alleen de specifieke rechten uit de matrix.
 - Schrijfacties lopen via `security definer`-functies met `set search_path = ''`; `public` en `anon` mogen ze niet uitvoeren.
-- De app gebruikt alleen de anon-key en de sessie van de ingelogde gebruiker. De service-role-key wordt niet in de applicatie gebruikt; alleen Supabase zelf en de seed hebben beheerrechten.
+- De app gebruikt alleen de anon-key en de sessie van de ingelogde gebruiker. De service-role-key staat alleen in de secrets van de Edge Function `export-week`; de functie controleert zelf het token en het actieve eigenaarslidmaatschap. De export-RPC is alleen voor `service_role` uitvoerbaar en controleert actor en bedrijf ook zelf.
 - Publieke registratie staat uit. `voeg_lid_toe` accepteert alleen accounts met een bevestigd e-mailadres; `auth.users` is de bron van waarheid en wijzigingen in het login-e-mailadres worden via een trigger naar `profielen` doorgezet.
 - Sessiecookies zijn `HttpOnly` en `SameSite=Lax`.
 - POST-verzoeken van een andere origin worden geweigerd met `403`, zowel door Astro als door een expliciete controle in de middleware.
@@ -159,14 +174,17 @@ Aanvullend:
 ## Tests en bewijs
 
 ```bash
-npx supabase test db       # pgTAP: 304 asserties voor toegangsmatrix, werkbonflow, tenantisolatie, rechtenmatrix, statusovergangen en foto's
+npx supabase test db       # pgTAP: 351 asserties voor toegangsmatrix, werkbonflow, tenantisolatie, rechtenmatrix, statusovergangen, foto's, tellingen en weekexport
 npm run test:e2e           # Playwright: 17 tests voor UI-flow, statusflow, multi-bedrijf, tenantisolatie, team, CSRF en foto's
-npm run test:negatief      # hoort te falen: bewuste negatieve controles (3 tests)
+npm run test:export        # weekexport: 4 HTTP-tests + 2 Playwright-UI-tests; start de Edge Function zelf
+npm run test:negatief      # hoort te falen: bewuste negatieve controles (4 tests)
 npm run check              # TypeScript/Astro-controle
 npm run build              # productiebuild
 ```
 
-De negatieve controles in `tests/negatief/` laten zien dat de database en Storage ongeoorloofde acties echt weigeren. `negatieve-controle.spec.ts` laat een monteur via de API zijn eigen ingediende bon goedkeuren; `statusovergang-negatief.spec.ts` laat een planner via de API een concept direct factureren; `foto-toegang-negatief.spec.ts` laat planner B de foto van monteur A via het exacte Storage-pad downloaden. De database en Storage weigeren alle drie de acties; daarom falen precies deze drie tests bewust. Ze staan in een aparte Playwright-configuratie, worden nooit overgeslagen en horen niet in de groene suite. De normale suite draait alleen `tests/e2e`.
+`npm test` draait achter elkaar `test:db`, `test:e2e` en `test:export`.
+
+De negatieve controles in `tests/negatief/` laten zien dat de database en Storage ongeoorloofde acties echt weigeren. `negatieve-controle.spec.ts` laat een monteur via de API zijn eigen ingediende bon goedkeuren; `statusovergang-negatief.spec.ts` laat een planner via de API een concept direct factureren; `foto-toegang-negatief.spec.ts` laat planner B de foto van monteur A via het exacte Storage-pad downloaden; `export-week-negatief.spec.ts` laat een planner de service-role-only export-RPC rechtstreeks aanroepen. De database en Storage weigeren alle vier de acties; daarom falen precies deze vier tests bewust. Ze staan in een aparte Playwright-configuratie, worden nooit overgeslagen en horen niet in de groene suite. De normale suites draaien alleen `tests/e2e` en `tests/export`.
 
 Let op: E2E- en negatieve tests laten testdata achter. Draai daarom vóór een schone pgTAP-run eerst `npx supabase db reset`.
 
@@ -188,6 +206,8 @@ Let op: E2E- en negatieve tests laten testdata achter. Draai daarom vóór een s
 - [Planner B: foto van A geweigerd via de exacte route](docs/bewijs/14-foto-geweigerd-b.png)
 - [Monteur: serverfout bij een foto groter dan 5 MB](docs/bewijs/15-foto-validatie.png)
 - [Monteur: foto verwijderd, lege fotosectie](docs/bewijs/16-foto-verwijderd.png)
+- [Eigenaar: knop voor weekexport](docs/bewijs/25-weekexport-knop.png)
+- [Eigenaar: geëxporteerde bonnen staan op gefactureerd](docs/bewijs/26-weekexport-gefactureerd.png)
 
 ## Ontwerpaanval
 
@@ -219,6 +239,7 @@ Een aparte reviewer heeft alleen aangevallen en geen ontwerp geschreven. Hij von
 - **Overgangslog is append-only voor de applicatie.** `anon` en `authenticated` kunnen de log alleen lezen via RLS; wijzigen, verwijderen en legen worden door rechten en triggers geweigerd. Tabelbeheer en de seed kunnen tijdens onderhoud of een reset om die triggers heen. Bestaande seedbonnen hebben geen historie; het log start bij de eerste overgang na de migratie.
 - **Foto's zijn privé en vergrendelen met de bon.** Een foto toevoegen of verwijderen kan alleen de auteur van een `concept`- of `afgewezen` bon; na inleveren blijven de foto's staan en zijn ze alleen te bekijken volgens de bonrechten. Een bon met foto's kan niet worden verwijderd (`on delete restrict`); eerst moet de auteur de foto's verwijderen, wat het Storage-object en de metadata opruimt. Er worden geen signed URL's gebruikt of opgeslagen.
 - **Fotolimiet en bestandscontrole.** Maximaal 5 MiB per foto en alleen JPEG/PNG op basis van magic bytes. De bucketlimiet is een tweede slot op de deur; de serverroute weigert te grote of verkeerde bestanden al daarvoor. Foto's worden niet bewerkt; EXIF-gegevens blijven behouden.
+- **Weekexport is een eenmalige levering.** De export markeert alle bonnen in het bestand in dezelfde databasetransactie als `gefactureerd`. Daarom bestaat er geen exportgeschiedenis of herdownload: een volgende export bevat die bonnen nooit meer. Mislukt de transactie, dan is niets gefactureerd. Gaat pas na de commit de verbinding stuk, dan zijn de bonnen wel gefactureerd; dat kan een HTTP-download niet terugdraaien. De grens van de week staat vast op `Europe/Amsterdam` en op `beoordeeld_op`.
 - **Tekenfunctionaliteit is nog niet gebouwd.** De klant laten tekenen op de telefoon vraagt om een apart ontwerp met een eenmalige klantlink of token, omdat `anon` bewust nergens toegang toe heeft.
 
 ## Terugdraaien

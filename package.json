@@ -9,9 +9,10 @@
     "preview": "astro preview",
     "check": "astro check",
     "test:db": "supabase test db",
+    "test:export": "node scripts/test-export.mjs",
     "test:e2e": "playwright test",
     "test:negatief": "playwright test --config=playwright.negatief.config.ts",
-    "test": "npm run test:db && npm run test:e2e"
+    "test": "npm run test:db && npm run test:e2e && npm run test:export"
   },
   "dependencies": {
     "@astrojs/node": "^9.5.5",

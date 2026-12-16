@@ -152,3 +152,35 @@ Datum: 2026-12-16
 - **Negatieve controle:** 3 tests falen expres, waaronder `tests/negatief/foto-toegang-negatief.spec.ts`. Die test bewijst eerst dat Storage-RLS de download van B weigert en faalt daarna op de verwachting dat B de bytes toch kreeg.
 - **Controles:** `npm run check` (0 fouten), `npm run build` en de vier screenshots in `docs/bewijs/13` tot en met `16`.
 - **Reset nodig:** na E2E- en negatieve tests kloppen de seedtellingen niet meer voor pgTAP. Daarom eerst `npx supabase db reset` en dan `npm test`.
+
+# Notities — wekelijkse export
+
+Datum: 2026-12-16
+
+## Besluiten
+
+- **Alleen eigenaar:** de exportknop en de serverroute zijn alleen voor een actieve eigenaar. De Edge Function `export-week` controleert zelf het bearer-token via Supabase Auth en daarna het actieve lidmaatschap met rol `eigenaar` voor het gevraagde bedrijf. Monteur, planner en een eigenaar van een ander bedrijf krijgen `403`; zonder of met een ongeldig token `401`.
+- **Week en bestand:** de lopende kalenderweek maandag 00:00 tot volgende maandag 00:00 in `Europe/Amsterdam`, geselecteerd op `beoordeeld_op` en alleen zolang de status `goedgekeurd` is. Het bestand is één UTF-8 CSV met puntkomma's en de kolommen `bon_id`, `klant`, `omschrijving`, `uren`, `materiaal`, `goedgekeurd_op`. Tekstwaarden die met `=`, `+`, `-`, `@`, tab of CR beginnen krijgen een apostrof als tekstmarkering. Bij nul kandidaten volgt `409` en geen leeg bestand.
+- **Eén transactie:** `public.exporteer_week(p_actor, p_bedrijf_id, p_nu default now())` is `security definer`, heeft `search_path = ''` en is alleen uitvoerbaar door `service_role`. De functie vergrendelt eerst de bedrijfsrij en daarna de kandidaten, bouwt de CSV en roept de bestaande overgangsregels aan. Daardoor wordt elke bon in dezelfde transactie `gefactureerd` met de bestaande logtrigger en de gecontroleerde actor. Elke fout draait alles terug.
+- **Geen dubbele export:** de bedrijfsvergrendeling serialiseert gelijktijdige aanvragen. De eerste krijgt `200` met CSV, de wachtende aanvraag ziet daarna geen kandidaten en krijgt `409`. De knop gaat bovendien direct op vergrendeld en stuurt de gebruiker pas na afloop van de aanvraag opnieuw.
+- **Sleutelgrens:** de service-role-key wordt alleen gelezen uit de secrets van de Edge Function (`SUPABASE_URL` en `SUPABASE_SERVICE_ROLE_KEY`). De app gebruikt alleen de anon-key en het sessietoken; de serverroute `/api/exporteer-week` stuurt dat token mee aan de functie. Er staat geen service-role-key in `src`, `.env.example` of de workflow.
+- **Ruling — leesrecht voor de rolcontrole:** de migraties gaven `service_role` geen tabelrecht op `lidmaatschappen`, waardoor de functie bij de eigen rolcontrole `403` van PostgREST kreeg. In de nieuwe migratie is daarom alleen `select` op `public.lidmaatschappen` aan `service_role` toegevoegd. Geen bestaande rol, RLS-policy, grant of bestaande RPC is gewijzigd. Kosten als dit niet nodig blijkt: één extra leesrecht voor de toch al beheerrol `service_role`, die alleen in de functiesecret staat.
+- **Grens van mislukken:** falen tijdens de transactie betekent nul gefactureerde bonnen. Gaat de verbinding pas na de commit stuk, dan zijn de bonnen wel gefactureerd; dat kan een HTTP-download niet terugdraaien. De UI zegt daarom na een onbekende fout alleen dat de export niet is afgerond en dat de status gecontroleerd moet worden.
+- **Geen extra's:** geen exportgeschiedenis, herdownload van een eerdere batch, e-mail, PDF of datumkiezer. Bestaande tests, RLS, policies en RPC's zijn niet aangepast. `tsconfig.json` sluit `supabase/functions` uit van de Astro-typecontrole, omdat die Deno-code is.
+
+## Bewijs
+
+- **pgTAP:** na `npx supabase db reset` en `npx supabase test db` → 8 bestanden, **351 tests**, `Result: PASS`. Nieuw is `supabase/tests/008_weekexport.test.sql` met 29 asserties: rechten, weigering van monteur/planner/eigenaar B, weekgrenzen in CET en over de zomertijdovergang, CSV-quoting, neutraliseren van spreadsheetformules (`=`, `+`, `@`), status en log, tweede export leeg, en rollback halverwege met een tijdelijke testtrigger (tweede bon faalt; beide blijven `goedgekeurd`, geen log).
+- **Reviewfix:** de frisse reviewer vond één Important-punt: spreadsheetformule-injectie via tekstvelden. Eerst faalde de nieuwe test op alle drie de velden; daarna is de neutralisatie in de export-RPC toegevoegd en werd de test groen.
+- **Export-API en -UI:** `npm run test:export` start de functie zelf en draait 4 Node-tests plus 2 Playwright-tests. Groen: ongeldig token `401`; monteur, planner en eigenaar B op A `403`; eigenaar B exporteert alleen B; twee gelijktijdige aanvragen geven één `200` en één `409` zonder dubbele CSV-regels en met één overgangslog per bon; de knop downloadt één keer, zet de bonnen op `gefactureerd` en een tweede klik geeft een melding zonder download; planner en monteur zien geen knop en krijgen `403` van de serverroute; de service-role-key staat alleen in de functie.
+- **Volledige suite:** vanuit schone seed `npm test` → exit 0: pgTAP 351/351 groen, bestaande Playwright-suite 17/17 groen, export 4/4 API-tests en 2/2 UI-tests groen.
+- **Expres rood:** `npm run test:negatief` → exit 1 met precies 4 bewust falende tests. Nieuw is `tests/negatief/export-week-negatief.spec.ts`: de planner roept `exporteer_week` rechtstreeks aan; eerst wordt bewezen dat de database met `42501` weigert en de bon `goedgekeurd` blijft, daarna faalt de test bewust op de verwachting dat de bon toch `gefactureerd` is. De drie bestaande negatieve controles falen ook nog steeds om hun eigen bewezen reden.
+- **Controle en build:** `npm run check` → 0 fouten, 0 waarschuwingen, 0 hints; `npm run build` → compleet.
+- **Dev server:** `astro dev --host 127.0.0.1 --port 4325` gestart; `GET /login` gaf HTTP 200. De UI-tests draaien tegen een eigen dev server op poort 4320 met de functie ernaast.
+- **Screenshots:** [knop voor weekexport](docs/bewijs/25-weekexport-knop.png) en [geëxporteerde bonnen op gefactureerd](docs/bewijs/26-weekexport-gefactureerd.png).
+
+## Terugdraaien
+
+- **Vóór deze stap:** commit `4890a3d4488c2d967cdb61dfd58797796e360cd3`.
+- **Opgeleverd werk:** één nieuwe commit op branch `stap-09-opzetten`, niet naar `main` gepusht. De hash is op te vragen met `git rev-parse HEAD`.
+- **Terug naar vóór deze stap:** `git reset --hard 4890a3d`.

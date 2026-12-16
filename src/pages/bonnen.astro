@@ -108,8 +108,26 @@ const sub = actief
       <h1>{kop}</h1>
       {sub && <p class="kop-sub">{sub}</p>}
     </div>
-    {actief && <a class="knop knop-primair" href="/bonnen/nieuw">+ Nieuwe werkbon</a>}
+    {
+      actief && (
+        <div class="knop-rij">
+          {actief.rol === 'eigenaar' && (
+            <button
+              type="button"
+              class="knop knop-secundair"
+              id="exporteer-week-knop"
+              data-export-url="/api/exporteer-week"
+            >
+              Goedgekeurde bonnen van deze week exporteren
+            </button>
+          )}
+          <a class="knop knop-primair" href="/bonnen/nieuw">+ Nieuwe werkbon</a>
+        </div>
+      )
+    }
   </header>
+
+  {actief?.rol === 'eigenaar' && <div id="export-melding" class="melding" role="status" hidden></div>}
 
   {
     !actief ? (
@@ -238,3 +256,67 @@ const sub = actief
     )
   }
 </AppLayout>
+
+<script>
+  const knop = document.querySelector<HTMLButtonElement>('#exporteer-week-knop');
+  const melding = document.querySelector<HTMLElement>('#export-melding');
+  const knopTekst = 'Goedgekeurde bonnen van deze week exporteren';
+  const succesTekst = 'De bonnen van deze week zijn geëxporteerd en op gefactureerd gezet.';
+  const opslagSleutel = 'werkbon-export-melding';
+
+  function toonMelding(tekst: string, soort: 'ok' | 'fout') {
+    if (!melding) return;
+    melding.textContent = tekst;
+    melding.className = `melding ${soort === 'ok' ? 'melding-ok' : 'melding-fout'}`;
+    melding.setAttribute('role', soort === 'ok' ? 'status' : 'alert');
+    melding.hidden = false;
+  }
+
+  if (knop && melding) {
+    const bewaardeMelding = sessionStorage.getItem(opslagSleutel);
+    if (bewaardeMelding) {
+      toonMelding(bewaardeMelding, 'ok');
+      sessionStorage.removeItem(opslagSleutel);
+    }
+
+    knop.addEventListener('click', async () => {
+      if (knop.disabled) return;
+      knop.disabled = true;
+      knop.textContent = 'Bezig met exporteren…';
+      melding.hidden = true;
+
+      try {
+        const response = await fetch(knop.dataset.exportUrl ?? '/api/exporteer-week', { method: 'POST' });
+        if (response.status === 200) {
+          const blob = await response.blob();
+          const naamMatch = /filename="([^"]+)"/.exec(response.headers.get('content-disposition') ?? '');
+          const naam = naamMatch?.[1] ?? 'werkbonnen-week.csv';
+          const objectUrl = URL.createObjectURL(blob);
+          const link = document.createElement('a');
+          link.href = objectUrl;
+          link.download = naam;
+          document.body.append(link);
+          link.click();
+          link.remove();
+          setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
+          sessionStorage.setItem(opslagSleutel, succesTekst);
+          setTimeout(() => window.location.reload(), 100);
+          return;
+        }
+
+        if (response.status === 409) {
+          toonMelding('Er zijn geen goedgekeurde bonnen van deze week om te exporteren.', 'fout');
+        } else if (response.status === 403) {
+          toonMelding('Alleen een eigenaar kan de bonnen van de week exporteren.', 'fout');
+        } else {
+          toonMelding('De export is niet afgerond. Ververs de pagina om de status te controleren.', 'fout');
+        }
+      } catch {
+        toonMelding('De export is niet afgerond. Ververs de pagina om de status te controleren.', 'fout');
+      }
+
+      knop.disabled = false;
+      knop.textContent = knopTekst;
+    });
+  }
+</script>

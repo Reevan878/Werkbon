@@ -378,6 +378,12 @@ h3 {
   transform: translateY(1px);
 }
 
+.knop:disabled {
+  opacity: 0.55;
+  cursor: wait;
+  transform: none;
+}
+
 .knop-primair {
   background: var(--blauw);
   color: #ffffff;
@@ -669,6 +675,10 @@ table.tabel {
   font-size: 0.88rem;
   font-weight: 500;
   margin-bottom: 16px;
+}
+
+.melding[hidden] {
+  display: none;
 }
 
 .melding-fout {

@@ -1,0 +1,63 @@
+{
+  "datum": "2026-12-16T13:50:27.473Z",
+  "url": "http://127.0.0.1:4323/bonnen",
+  "gebruiker": "planner-a@werkbon.test",
+  "data": "50.000 bonnen in bedrijf A, 100 in bedrijf B; na ANALYZE",
+  "runs": [
+    {
+      "run": 1,
+      "ttfb_ms": 33.8,
+      "domcontentloaded_ms": 47.6,
+      "load_ms": 47.6,
+      "response_bytes": 36834,
+      "decoded_bytes": 36534,
+      "zichtbare_rijen": 25,
+      "stat_totaal": "50000",
+      "paginering": "Pagina 1 van 2000 · 50000 bonnen"
+    },
+    {
+      "run": 2,
+      "ttfb_ms": 33.7,
+      "domcontentloaded_ms": 43.7,
+      "load_ms": 43.7,
+      "response_bytes": 36834,
+      "decoded_bytes": 36534,
+      "zichtbare_rijen": 25,
+      "stat_totaal": "50000",
+      "paginering": "Pagina 1 van 2000 · 50000 bonnen"
+    },
+    {
+      "run": 3,
+      "ttfb_ms": 35.9,
+      "domcontentloaded_ms": 50.2,
+      "load_ms": 50.3,
+      "response_bytes": 36834,
+      "decoded_bytes": 36534,
+      "zichtbare_rijen": 25,
+      "stat_totaal": "50000",
+      "paginering": "Pagina 1 van 2000 · 50000 bonnen"
+    },
+    {
+      "run": 4,
+      "ttfb_ms": 33.6,
+      "domcontentloaded_ms": 46.3,
+      "load_ms": 46.4,
+      "response_bytes": 36834,
+      "decoded_bytes": 36534,
+      "zichtbare_rijen": 25,
+      "stat_totaal": "50000",
+      "paginering": "Pagina 1 van 2000 · 50000 bonnen"
+    },
+    {
+      "run": 5,
+      "ttfb_ms": 34.3,
+      "domcontentloaded_ms": 44,
+      "load_ms": 44.1,
+      "response_bytes": 36834,
+      "decoded_bytes": 36534,
+      "zichtbare_rijen": 25,
+      "stat_totaal": "50000",
+      "paginering": "Pagina 1 van 2000 · 50000 bonnen"
+    }
+  ]
+}

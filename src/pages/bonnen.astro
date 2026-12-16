@@ -9,44 +9,85 @@ import {
   type WerkbonStatus,
 } from '../lib/toegang';
 
-const actief = Astro.locals.actiefBedrijf;
+type BonRij = Pick<Werkbon, 'id' | 'klant' | 'omschrijving' | 'status' | 'aangemaakt_door' | 'aangemaakt_op'>;
 
-let bonnen: Werkbon[] = [];
+const PAGINA_GROOTTE = 25;
+const actief = Astro.locals.actiefBedrijf;
+const statusParam = Astro.url.searchParams.get('status');
+const actiefFilter = STATUS_VOLGORDE.includes(statusParam as WerkbonStatus) ? (statusParam as WerkbonStatus) : null;
+const paginaParam = Astro.url.searchParams.get('pagina') ?? '';
+const gevraagdePagina =
+  /^\d+$/.test(paginaParam) && Number.isSafeInteger(Number(paginaParam)) && Number(paginaParam) >= 1
+    ? Number(paginaParam)
+    : 1;
+
+let bonnen: BonRij[] = [];
 let namen = new Map<string, string>();
 let fout = '';
+let pagina = 1;
+let totaalPaginas = 1;
+const tellingen: Record<'totaal' | WerkbonStatus, number> = {
+  totaal: 0,
+  concept: 0,
+  ingediend: 0,
+  goedgekeurd: 0,
+  gefactureerd: 0,
+  afgewezen: 0,
+};
+let filterTotaal = 0;
 
 if (actief) {
-  const { data, error } = await Astro.locals.supabase
-    .from('werkbonnen')
-    .select('*')
-    .eq('bedrijf_id', actief.bedrijf_id)
-    .order('aangemaakt_op', { ascending: false })
-    .limit(1000);
+  const { data: statusUitkomsten, error: tellingFout } = await Astro.locals.supabase.rpc('werkbon_status_tellingen', {
+    p_bedrijf_id: actief.bedrijf_id,
+  });
 
-  if (error) {
+  if (tellingFout) {
     fout = 'De werkbonnen konden niet worden geladen.';
   } else {
-    bonnen = (data ?? []) as Werkbon[];
-    const ids = [...new Set(bonnen.flatMap((b) => [b.aangemaakt_door, b.beoordeeld_door].filter(Boolean) as string[]))];
-    if (ids.length > 0) {
-      const { data: profielen } = await Astro.locals.supabase.from('profielen').select('id, naam').in('id', ids);
-      namen = new Map(((profielen ?? []) as { id: string; naam: string }[]).map((p) => [p.id, p.naam]));
+    for (const uitkomst of (statusUitkomsten ?? []) as { status: WerkbonStatus; aantal: number | string }[]) {
+      const aantal = Number(uitkomst.aantal) || 0;
+      tellingen[uitkomst.status] = aantal;
+      tellingen.totaal += aantal;
+    }
+
+    filterTotaal = actiefFilter ? tellingen[actiefFilter] : tellingen.totaal;
+    totaalPaginas = Math.max(1, Math.ceil(filterTotaal / PAGINA_GROOTTE));
+    pagina = Math.min(gevraagdePagina, totaalPaginas);
+
+    if (filterTotaal > 0) {
+      const van = (pagina - 1) * PAGINA_GROOTTE;
+      let query = Astro.locals.supabase
+        .from('werkbonnen')
+        .select('id, klant, omschrijving, status, aangemaakt_door, aangemaakt_op')
+        .eq('bedrijf_id', actief.bedrijf_id);
+      if (actiefFilter) query = query.eq('status', actiefFilter);
+
+      const { data, error } = await query
+        .order('aangemaakt_op', { ascending: false })
+        .order('id', { ascending: false })
+        .range(van, van + PAGINA_GROOTTE - 1);
+
+      if (error) {
+        fout = 'De werkbonnen konden niet worden geladen.';
+      } else {
+        bonnen = (data ?? []) as BonRij[];
+        const ids = [...new Set(bonnen.map((bon) => bon.aangemaakt_door))];
+        if (ids.length > 0) {
+          const { data: profielen } = await Astro.locals.supabase.from('profielen').select('id, naam').in('id', ids);
+          namen = new Map(((profielen ?? []) as { id: string; naam: string }[]).map((p) => [p.id, p.naam]));
+        }
+      }
     }
   }
 }
 
-const statusParam = Astro.url.searchParams.get('status');
-const actiefFilter = STATUS_VOLGORDE.includes(statusParam as WerkbonStatus) ? (statusParam as WerkbonStatus) : null;
-const zichtbaar = actiefFilter ? bonnen.filter((b) => b.status === actiefFilter) : bonnen;
-
-const tellingen = {
-  totaal: bonnen.length,
-  concept: bonnen.filter((b) => b.status === 'concept').length,
-  ingediend: bonnen.filter((b) => b.status === 'ingediend').length,
-  goedgekeurd: bonnen.filter((b) => b.status === 'goedgekeurd').length,
-  gefactureerd: bonnen.filter((b) => b.status === 'gefactureerd').length,
-  afgewezen: bonnen.filter((b) => b.status === 'afgewezen').length,
-};
+function paginaHref(nummer: number): string {
+  const params = new URLSearchParams();
+  if (actiefFilter) params.set('status', actiefFilter);
+  if (nummer > 1) params.set('pagina', String(nummer));
+  const query = params.toString();
+  return query ? `/bonnen?${query}` : '/bonnen';
+}
 
 const kop = actief
   ? actief.rol === 'monteur'
@@ -125,7 +166,7 @@ const sub = actief
         </nav>
 
         <section class="kaart" aria-label="Werkbonnen">
-          {zichtbaar.length === 0 ? (
+          {bonnen.length === 0 ? (
             <div class="leeg">
               <strong>Geen bonnen gevonden</strong>
               {actiefFilter ? 'Er zijn geen bonnen met deze status.' : 'Maak je eerste werkbon aan om te beginnen.'}
@@ -143,7 +184,7 @@ const sub = actief
                   </tr>
                 </thead>
                 <tbody>
-                  {zichtbaar.map((bon) => (
+                  {bonnen.map((bon) => (
                     <tr>
                       <td>
                         <a class="klant-cel" href={`/bonnen/${bon.id}`}>{bon.klant}</a>
@@ -164,6 +205,33 @@ const sub = actief
                 </tbody>
               </table>
             </div>
+          )}
+          {!fout && filterTotaal > 0 && (
+            <nav class="paginering" aria-label="Paginering">
+              <span class="paginering-info">
+                Pagina {pagina} van {totaalPaginas} · {filterTotaal} bonnen
+              </span>
+              <div class="paginering-knoppen">
+                {pagina > 1 ? (
+                  <a class="knop knop-secundair knop-klein" href={paginaHref(pagina - 1)} rel="prev">
+                    <span aria-hidden="true">←</span> Vorige
+                  </a>
+                ) : (
+                  <span class="knop knop-secundair knop-klein paginering-uit" aria-disabled="true">
+                    <span aria-hidden="true">←</span> Vorige
+                  </span>
+                )}
+                {pagina < totaalPaginas ? (
+                  <a class="knop knop-secundair knop-klein" href={paginaHref(pagina + 1)} rel="next">
+                    Volgende <span aria-hidden="true">→</span>
+                  </a>
+                ) : (
+                  <span class="knop knop-secundair knop-klein paginering-uit" aria-disabled="true">
+                    Volgende <span aria-hidden="true">→</span>
+                  </span>
+                )}
+              </div>
+            </nav>
           )}
         </section>
       </>

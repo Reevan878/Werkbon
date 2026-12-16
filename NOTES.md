@@ -1,3 +1,60 @@
+# Notities — snel blijven bij 50.000 bonnen
+
+Datum: 2026-12-16
+
+## Meetmethode
+
+- **Omgeving:** lokale Supabase (`127.0.0.1:56322`) en lokale Astro-devserver van deze branch. Poort 4321 was in gebruik door een andere werkmap; daarom is de nulmeting gedaan op poort 4324 vanuit een aparte, schone werkmap op dezelfde HEAD, en de nameting op poort 4323 vanuit deze werkmap.
+- **Data:** 200 seedbonnen plus 49.900 tijdelijke extra bonnen in bedrijf A (samen 50.000); bedrijf B blijft op 100. Na de bulkinsert is `ANALYZE public.werkbonnen` uitgevoerd zodat autovacuum de meting niet vertekent. De extra bonnen worden na het bewijs verwijderd met `npx supabase db reset`.
+- **Gebruiker:** ingelogd als `planner-a@werkbon.test` (planner van bedrijf A, ziet alle bonnen van A).
+- **Browser-meting:** Playwright Chromium, 1440×1000, naar `/bonnen` (nulmeting op `http://127.0.0.1:4324`, nameting op `http://127.0.0.1:4323`). Eén warme aanvraag vooraf, daarna vijf keer `page.goto` met `waitUntil: 'load'`. Per run vastgelegd: TTFB (`responseStart - requestStart`), `DOMContentLoaded`, laadtijd, responsgrootte, aantal zichtbare tabelrijen en de getoonde statistiek “Totaal”. De mediaan van de vijf TTFB-waarden is de hoofdwaarde voor de grens van 300 ms.
+- **Databasemeting:** `EXPLAIN (ANALYZE, BUFFERS, VERBOSE)` in een transactie met `set local role authenticated` en de JWT-claim van planner A, zodat RLS precies zo werkt als in de app. De query is dezelfde select als de lijst: `select * from public.werkbonnen where bedrijf_id = … order by aangemaakt_op desc limit 1000`.
+- **Bestanden:** ruwe browseruitvoer in `docs/bewijs/22-nulmeting-http.txt`, queryplan in `docs/bewijs/22-nulmeting-explain.txt`, screenshot in `docs/bewijs/22-nulmeting-lijst.png`.
+
+## Nulmeting (vóór paginering)
+
+- **Browser:** TTFB-mediaan **112,2 ms** (5 runs: 118,7 / 112,2 / 93,4 / 92,3 / 122,2 ms). `DOMContentLoaded`-mediaan 242,6 ms (287,6 / 206,7 / 237,3 / 242,6 / 275,4 ms).
+- **Respons:** 509.984 bytes, 1.000 tabelrijen in de DOM en statistiek “Totaal” = **1.000**. De lijst toont dus maar 1.000 van de 50.000 bonnen, omdat de query op `.limit(1000)` staat en statusfilters en tellingen daarna in de app gebeuren.
+- **Databasequery:** `Execution Time: 11,003 ms`, `Planning Time: 0,466 ms`. Het plan gebruikt de bestaande index `werkbonnen_bedrijf_idx` (Index Scan op `bedrijf_id` en aflopend op `aangemaakt_op`), leest 1.000 rijen en filtert daarna de RLS-policy per rij.
+- **Conclusie:** de laadtijd lijkt al onder 300 ms te zitten, maar alleen omdat de pagina stopt bij 1.000 rijen en de rest stil weglaat. De winst zit in volledige, gepagineerde gegevens zonder 1.000 rijen per keer te renderen.
+
+## Nameting (na paginering en tellingen-RPC)
+
+Eerste poging zonder RPC: de paginaquery was 1,183 ms, maar de vijf losse `count`-queries deden elk ongeveer 350 ms. De TTFB-mediaan was daardoor 764,8 ms (5 runs: 785,4 / 927,6 / 764,8 / 757,3 / 764,3 ms). Een index op `(bedrijf_id, status)` of met `INCLUDE (aangemaakt_door)` hielp niet: in een teruggedraaide transactie bleef de tellende query 327–330 ms doen, omdat de RLS-policy per rij bleef draaien. Daarom zijn de tellingen verplaatst naar `public.werkbon_status_tellingen(bedrijf_id)`, die de rol één keer per aanroep controleert en daarna één aggregate-query doet. De paginaquery en alle policies zijn ongewijzigd gebleven.
+
+| Meting | Vóór | Na (zonder RPC) | Na (met RPC) |
+|---|---:|---:|---:|
+| TTFB-mediaan | 112,2 ms | 764,8 ms | **34,3 ms** |
+| `DOMContentLoaded`-mediaan | 242,6 ms | 780,6 ms | **46,3 ms** |
+| Responsgrootte | 509.984 bytes | 36.834 bytes | 36.834 bytes |
+| Getoonde rijen | 1.000 (onvolledig) | 25 | 25 |
+| Getoond totaal | 1.000 van 50.000 | 50.000 van 50.000 | 50.000 van 50.000 |
+
+- **Browser nameting (met RPC):** TTFB 5 runs: 33,8 / 33,7 / 35,9 / 33,6 / 34,3 ms. `DOMContentLoaded`: 47,6 / 43,7 / 50,2 / 46,3 / 44,0 ms. Elke run toont 25 rijen, “Totaal” 50.000 en “Pagina 1 van 2000 · 50000 bonnen”.
+- **Databasequery pagina:** `Execution Time: 1,183 ms`, `Planning Time: 0,730 ms`; 25 rijen, 393 buffers.
+- **Databasequery tellingen-RPC:** `Function Scan` met `Execution Time: 13,775 ms`, `Planning Time: 0,044 ms` als planner A (5 statusrijen, 2.207 buffers). Als monteur A: 4,271 ms, omdat alleen de eigen rijen worden geteld.
+- **Geen index toegevoegd:** de bestaande index volstaat voor de paginaquery en de tellingen-RPC doet één aggregate-scan zonder per-rij RLS-functie. Een extra index zou hier niets opleveren.
+- **Bestanden nameting:** `docs/bewijs/23-nameting-http.txt`, `docs/bewijs/23-nameting-explain.txt` (tussenmeting met vijf counts en indexproeven), `docs/bewijs/23-nameting-explain-rpc.txt` (queryplan met RPC) en `docs/bewijs/23-nameting-lijst.png`.
+
+### EXPLAIN ANALYZE in eigen woorden
+
+**Vóór (`.limit(1000)`):** het plan is `Limit → Index Scan using werkbonnen_bedrijf_idx`. De index zoekt alle rijen van bedrijf A en levert ze al op `aangemaakt_op` aflopend. De `Limit` stopt na 1.000 rijen, waardoor de query maar 11 ms kost en 3.300 buffers raakt. Bij elke bekeken rij wordt wel de RLS-filter gecontroleerd. Het probleem zit dus niet in de query, maar in wat de app ermee doet: 1.000 brede rijen ophalen en renderen, en de overige 49.000 stil weglaten.
+
+**Na, paginaquery:** het plan is `Limit → Incremental Sort → Index Scan using werkbonnen_bedrijf_idx`. De index levert de rijen op datum; de `Incremental Sort` sorteert alleen gelijke datums nog op `id`, zodat de paginering stabiel is. De `Limit` stopt nu na 25 rijen: 1,18 ms en 393 buffers. De RLS-filter draait nog steeds per bekeken rij, maar dat zijn er nu maar 26 in plaats van 1.000.
+
+**Tussenmeting, vijf losse tellingen:** één `count`-query was een `Aggregate → Seq Scan on werkbonnen`. De `Seq Scan` moest alle 50.000 rijen bekijken en per rij de RLS-policy uitvoeren, die op zijn beurt `heeft_rol` aanriep. Dat kostte ongeveer 350 ms per telling; vijf tellingen tegelijk maakten er samen 765 ms van. De indexproeven veranderden daar niets aan: ook via een index bleef de per-rij RLS-controle de tijd bepalen.
+
+**Na, tellingen-RPC:** het plan is een `Function Scan` op `werkbon_status_tellingen`. Binnen de functie wordt de rol één keer gecontroleerd; daarna telt één aggregate-query de 50.000 rijen in ongeveer 14 ms. De rechten worden nog steeds per aanroep uit `lidmaatschappen` gelezen en de paginaquery blijft onder de bestaande RLS-policy vallen.
+
+## Controle en bewijs
+
+- **Op 50.000 bonnen:** dev-server op `http://127.0.0.1:4323` gestart en gecontroleerd (`GET /login` → HTTP 200). Screenshot van de volledige lijst met 25 rijen en “Pagina 1 van 2000 · 50000 bonnen”: `docs/bewijs/24-paginering-50k.png`.
+- **Database terug naar seed:** `npx supabase db reset` (verwijdert de tijdelijke 49.900 meetbonnen; 2 bedrijven, 200 bonnen).
+- **pgTAP:** `npm run test:db` → 7 bestanden, **322 tests**, `Result: PASS`. Inclusief de bestaande toegangsmatrix, tenantisolatie en rechtenmatrix en het nieuwe `007_werkbon_tellingen.test.sql` met 18 asserties (anon geen execute, monteur alleen eigen, planner/eigenaar eigen bedrijf, twee met wisselende rol per bedrijf, ingetrokken lidmaatschap).
+- **Typecontrole en build:** `npm run check` en `npm run build` → 0 fouten, 0 waarschuwingen, 0 hints; build compleet.
+- **E2E:** `npx playwright test` (bestaande config, tests ongewijzigd) → **17 passed**, 0 failed. Daarna opnieuw `npx supabase db reset` en `npm run test:db` → opnieuw 322 tests groen; de lokale database staat weer op de schone seed.
+- **Niet aangepast:** bestaande tests, policies, grants en migraties. De nieuwe RPC heeft alleen execute-recht voor `authenticated` en leest de rol per aanroep.
+
 # Notities — CI-pipeline
 
 Datum: 2026-12-16

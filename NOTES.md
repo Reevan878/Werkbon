@@ -1,3 +1,38 @@
+# Notities — CI-pipeline
+
+Datum: 2026-12-16
+
+## Groene pipeline
+
+- **Workflow:** `.github/workflows/ci.yml`, drie losse jobs: `controle`, `database` en `e2e`.
+- **Groene run:** [run #1](https://github.com/Reevan878/Werkbon/actions/runs/49800625186) op commit `cb466ef`, poging 1.
+- **Doorlooptijd:** 3m 52s (van 12:50:16 tot 12:54:08 UTC), onder de 10 minuten.
+- **Uitslag:** alle drie de jobs geslaagd; geen retries en geen overgeslagen stappen.
+  - `controle`: 36s — `npm ci`, `npm run check`, `npm run build`.
+  - `database`: 184s — pgTAP: 6 bestanden, 304 tests, `PASS`.
+  - `e2e`: 228s — Playwright: 17 tests, `17 passed`.
+- **Sleutels:** de workflow gebruikt geen sleutels. De lokale anon-key wordt per run uit `supabase status -o env` in een gitignored `.env` gezet, gecontroleerd op precies twee regels en daarna verwijderd.
+- **Dev server:** `npm run dev -- --host 127.0.0.1 --port 4321` gestart; `/login` gaf HTTP 200.
+- **Screenshots:** [dev server](docs/bewijs/17-dev-server.png) en [groene pipeline](docs/bewijs/18-pipeline-groen.png).
+
+## Mergeblokkade
+
+- **Repo publiek:** GitHub Free ondersteunt branch protection niet op een privérepo; de repo is daarom publiek gemaakt.
+- **`main` beschermd:** verplichte statuschecks `controle`, `database` en `e2e`, strict (branch moet up-to-date zijn), `enforce_admins` aan, geen force pushes en geen deletions.
+- **Alleen via pull request:** `main` accepteert geen directe pushes; een PR heeft geen verplichte approvals nodig.
+
+## Bewijs: expres rode pipeline
+
+- **Proofbranch:** `bewijs/rode-policy`, commit `24c2bf9`, met één extra migratie `supabase/migrations/202612160012_bewust_kapot.sql`.
+- **Expres kapot:** de policy `werkbonnen_anon_leest_alles` geeft `anon` met `using (true)` leesrecht op alle `werkbonnen`. Dat is bewust onveilig en mag niet gemerged worden.
+- **Rode run:** [run #2](https://github.com/Reevan878/Werkbon/actions/runs/49802554756), status `failure`, doorlooptijd 2m 46s, poging 1.
+  - `controle`: geslaagd, 29s.
+  - `database`: gefaald, 2m 19s. pgTAP: 304 tests, `Failed test 4: "anon krijgt 0 rijen uit werkbonnen"`, `Result: FAIL`.
+  - `e2e`: gefaald, 2m 43s.
+- **Merge geblokkeerd:** [PR #2](https://github.com/Reevan878/Werkbon/pull/2) staat open als ready for review en is niet gemerged. GitHub API: `mergeable: MERGEABLE` (geen conflict), `mergeStateStatus: BLOCKED`, `statusCheckRollup.state: FAILURE`; verplichte checks zijn `controle`, `database` en `e2e` met `enforce_admins` aan.
+- **Screenshots:** [rode pipeline](docs/bewijs/19-pipeline-rood.png), [PR met rode checks](docs/bewijs/20-pull-request-rood.png) en [merge geblokkeerd](docs/bewijs/21-merge-geblokkeerd.png). De laatste is een samenvatting van de merge-status uit de GitHub API; de officiële run- en PR-links hierboven zijn leidend.
+- **Niet mergen:** de proofbranch en PR #2 blijven bewust open staan als bewijs.
+
 # Notities — klantenlijst
 
 Datum: 2026-12-16

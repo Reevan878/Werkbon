@@ -52,15 +52,48 @@ Deze accounts zijn uitsluitend bedoeld voor lokaal gebruik en staan in `supabase
 
 ## Toegangsmatrix
 
+Elke cel heeft een vaste code. Dezelfde codes staan in de testbeschrijvingen, zodat je de matrix en de tests naast elkaar kunt leggen.
+
 | Rol | Lezen | Bon aanmaken | Inhoud bewerken | Inleveren | Goedkeuren / afwijzen | Leden beheren |
 |---|---|---|---|---|---|---|
-| Niet ingelogd | `0` rijen op elke tabel via de API; schrijf-RPC’s geven `42501` | Nee | Nee | Nee | Nee | Nee |
-| Monteur | Eigen bonnen in het eigen bedrijf | Ja, via `maak_werkbon` | Eigen concept of afgewezen bon (`klant`, `omschrijving`) | Eigen concept of afgewezen bon | Nee | Nee |
-| Planner | Alle bonnen van het eigen bedrijf | Ja, via `maak_werkbon` | Alleen eigen concept of afgewezen bon | Alleen eigen concept of afgewezen bon | Ja, ook een eigen ingediende bon | Nee |
-| Eigenaar | Alle bonnen van het eigen bedrijf | Ja, via `maak_werkbon` | Alleen eigen concept of afgewezen bon | Alleen eigen concept of afgewezen bon | Ja | Ja, via `voeg_lid_toe` en `wijzig_lid` |
+| Niet ingelogd | `0` rijen op elke tabel via de API; schrijf-RPC’s geven `42501` (`ANON-LEZEN`) | Nee (`ANON-AANMAKEN`) | Nee (`ANON-BEWERKEN`) | Nee (`ANON-INLEVEREN`) | Nee (`ANON-KEUREN`) | Nee (`ANON-LEDEN`) |
+| Monteur | Eigen bonnen in het eigen bedrijf (`MON-LEZEN`) | Ja, via `maak_werkbon` (`MON-AANMAKEN`) | Eigen concept of afgewezen bon (`klant`, `omschrijving`) (`MON-BEWERKEN`) | Eigen concept of afgewezen bon (`MON-INLEVEREN`) | Nee (`MON-KEUREN`) | Nee (`MON-LEDEN`) |
+| Planner | Alle bonnen van het eigen bedrijf (`PLAN-LEZEN`) | Ja, via `maak_werkbon` (`PLAN-AANMAKEN`) | Alleen eigen concept of afgewezen bon (`PLAN-BEWERKEN`) | Alleen eigen concept of afgewezen bon (`PLAN-INLEVEREN`) | Ja, ook een eigen ingediende bon (`PLAN-KEUREN`) | Nee (`PLAN-LEDEN`) |
+| Eigenaar | Alle bonnen van het eigen bedrijf (`EIG-LEZEN`) | Ja, via `maak_werkbon` (`EIG-AANMAKEN`) | Alleen eigen concept of afgewezen bon (`EIG-BEWERKEN`) | Alleen eigen concept of afgewezen bon (`EIG-INLEVEREN`) | Ja (`EIG-KEUREN`) | Ja, via `voeg_lid_toe` en `wijzig_lid` (`EIG-LEDEN`) |
+
+### Tests per matrixcel
+
+| Cel | Verwachting | Testbewijs |
+|---|---|---|
+| `ANON-LEZEN` | 0 rijen op elke tabel | `003_tenantisolatie.test.sql`: “anon krijgt 0 rijen uit bedrijven/profielen/lidmaatschappen/werkbonnen” |
+| `ANON-AANMAKEN` | Geen bon aanmaken | `001_toegangsmatrix.test.sql`: “anon kan geen werkbon aanmaken” |
+| `ANON-BEWERKEN` | Geen boninhoud bewerken | `004_rechtenmatrix.test.sql`: `[ANON-BEWERKEN] anon kan geen boninhoud bewerken` |
+| `ANON-INLEVEREN` | Geen bon inleveren | `004_rechtenmatrix.test.sql`: `[ANON-INLEVEREN] anon kan geen bon inleveren` |
+| `ANON-KEUREN` | Niet beoordelen | `001_toegangsmatrix.test.sql`: “anon kan niet beoordelen” |
+| `ANON-LEDEN` | Geen leden beheren | `004_rechtenmatrix.test.sql`: alle vier asserties met `[ANON-LEDEN]` (RPC’s, direct invoegen en direct wijzigen) |
+| `MON-LEZEN` | Alleen eigen bonnen in het eigen bedrijf | `001_toegangsmatrix.test.sql`: “monteur A ziet alleen zijn eigen 85 bonnen”, “monteur A ziet geen bon van iemand anders”, “monteur A ziet geen bonnen van B” |
+| `MON-AANMAKEN` | Bon aanmaken via `maak_werkbon` | `001_toegangsmatrix.test.sql`: “nieuwe bon start als concept”, “klant wordt getrimd”, “omschrijving blijft bewaard” |
+| `MON-BEWERKEN` | Eigen concept of afgewezen bon bewerken; andere statussen en bonnen niet | `001_toegangsmatrix.test.sql`: “monteur A mag klant van eigen concept wijzigen”, “wijziging is opgeslagen”, “monteur A kan ingediende bon niet wijzigen”, “monteur A kan bon van collega niet wijzigen”; `002_werkbonflow.test.sql`: “monteur past eigen concept aan”, “monteur past afgewezen bon aan”, “monteur kan goedgekeurde bon niet meer wijzigen” |
+| `MON-INLEVEREN` | Eigen concept of afgewezen bon inleveren; bon van collega niet | `001_toegangsmatrix.test.sql`: “monteur A kan eigen concept inleveren”, “monteur A kan bon van collega niet inleveren”; `002_werkbonflow.test.sql`: “monteur levert concept in”, “monteur dient afgewezen bon opnieuw in”, “een ingediende bon kan niet nogmaals worden ingediend” |
+| `MON-KEUREN` | Niet goedkeuren of afwijzen | `001_toegangsmatrix.test.sql`: “monteur A kan eigen bon niet goedkeuren” |
+| `MON-LEDEN` | Geen leden beheren; eigen rol niet wijzigen | `001_toegangsmatrix.test.sql`: “monteur A kan geen lid toevoegen”, “monteur A kan geen lid wijzigen”, “monteur A kan lidmaatschap niet direct wijzigen/invoegen/verwijderen”; `004_rechtenmatrix.test.sql`: alle vier asserties met `[MON-LEDEN]` |
+| `PLAN-LEZEN` | Alle bonnen van het eigen bedrijf; geen bonnen van B | `001_toegangsmatrix.test.sql`: “planner A ziet alle 100 seedbonnen plus de zojuist aangemaakte bon van A”, “planner A ziet geen bonnen van B”, “UUID van B levert planner A geen rij op”; `001_toegangsmatrix.test.sql`: “Tessa ziet in B alle 100 seedbonnen als planner” |
+| `PLAN-AANMAKEN` | Bon aanmaken via `maak_werkbon` | `004_rechtenmatrix.test.sql`: `[PLAN-AANMAKEN] planner A maakt een eigen bon aan` |
+| `PLAN-BEWERKEN` | Alleen eigen concept of afgewezen bon bewerken | `001_toegangsmatrix.test.sql`: “planner A kan inhoud van andermans bon niet wijzigen”; `004_rechtenmatrix.test.sql`: alle vier asserties met `[PLAN-BEWERKEN]` |
+| `PLAN-INLEVEREN` | Alleen eigen concept of afgewezen bon inleveren | `001_toegangsmatrix.test.sql`: “Tessa kan in B een bon inleveren”; `004_rechtenmatrix.test.sql`: alle vijf asserties met `[PLAN-INLEVEREN]` |
+| `PLAN-KEUREN` | Goedkeuren en afwijzen, ook eigen ingediende bon | `001_toegangsmatrix.test.sql`: “planner A keurt een ingediende bon goed”, “planner A wijst een ingediende bon af met reden”, “Tessa kan in B haar eigen ingediende bon goedkeuren als planner”, “planner A kan bon in B niet keuren via UUID”; `004_rechtenmatrix.test.sql`: `[PLAN-KEUREN] planner A wijst de bon van eigenaar A af` |
+| `PLAN-LEDEN` | Geen leden beheren; geen lid van B worden of maken | `001_toegangsmatrix.test.sql`: “planner A kan geen lid toevoegen”, “planner A kan geen lid wijzigen”; `004_rechtenmatrix.test.sql`: alle zeven asserties met `[PLAN-LEDEN]` |
+| `EIG-LEZEN` | Alle bonnen van het eigen bedrijf; geen bonnen van B | `001_toegangsmatrix.test.sql`: “eigenaar A ziet alle 100 seedbonnen plus de nieuw aangemaakte bon van A”; `003_tenantisolatie.test.sql`: “eigenaar A leest geen enkele bon van B”, “eigenaar A leest de bon van B niet via het UUID” |
+| `EIG-AANMAKEN` | Bon aanmaken via `maak_werkbon` | `004_rechtenmatrix.test.sql`: `[EIG-AANMAKEN] eigenaar A maakt een eigen bon aan` |
+| `EIG-BEWERKEN` | Alleen eigen concept of afgewezen bon bewerken | `004_rechtenmatrix.test.sql`: alle vijf asserties met `[EIG-BEWERKEN]` |
+| `EIG-INLEVEREN` | Alleen eigen concept of afgewezen bon inleveren | `004_rechtenmatrix.test.sql`: alle vier asserties met `[EIG-INLEVEREN]` |
+| `EIG-KEUREN` | Goedkeuren en afwijzen | `001_toegangsmatrix.test.sql`: “eigenaar A keurt een ingediende bon goed”; `004_rechtenmatrix.test.sql`: `[EIG-KEUREN]` (twee asserties) |
+| `EIG-LEDEN` | Leden toevoegen en wijzigen via de RPC’s; direct schrijven niet | `001_toegangsmatrix.test.sql`: “eigenaar A voegt monteur B toe aan A”, “eigenaar A wijzigt en deactiveert een lid”, de laatste-eigenaar-tests, “eigenaar A kan geen lid van B wijzigen”, “eigenaar A kan geen leden aan B toevoegen”; `004_rechtenmatrix.test.sql`: beide asserties met `[EIG-LEDEN]` |
 
 Aanvullend:
 
+- De rolwaarde is een enum met precies drie vaste waarden. Een ongeldige of lege rol wordt door de database geweigerd; `004_rechtenmatrix.test.sql` bewijst dit met de drie asserties met prefix `[ROL]`.
+- Policies lezen rollen via `public.heeft_rol(...)`. Die functie is `security definer` en leest `lidmaatschappen`, zodat een policy op `lidmaatschappen` zichzelf niet opnieuw aanroept. De lees-tests onder elke rol in `001_toegangsmatrix.test.sql` en `004_rechtenmatrix.test.sql` slagen zonder recursie.
 - Niemand kan werkbonnen verwijderen; daarvoor is geen recht en geen policy.
 - Een planner of eigenaar kan geen inhoud van andermans bon wijzigen, alleen beoordelen.
 - De eigenaar mag ook goedkeuren. De planner is de dagelijkse rol; de eigenaar heeft dezelfde bevoegdheid plus ledenbeheer.
@@ -112,7 +145,7 @@ Aanvullend:
 ## Tests en bewijs
 
 ```bash
-npx supabase test db       # pgTAP: 136 asserties voor toegangsmatrix, werkbonflow en tenantisolatie
+npx supabase test db       # pgTAP: 181 asserties voor toegangsmatrix, werkbonflow, tenantisolatie en rechtenmatrix
 npm run test:e2e           # Playwright: 10 tests voor UI-flow, multi-bedrijf, tenantisolatie, team, CSRF
 npm run test:negatief      # hoort te falen: bewuste negatieve controle (1 test)
 npm run check              # TypeScript/Astro-controle

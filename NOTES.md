@@ -33,6 +33,12 @@ Datum: 2026-12-16
 - **Screenshots:** [rode pipeline](docs/bewijs/19-pipeline-rood.png), [PR met rode checks](docs/bewijs/20-pull-request-rood.png) en [merge geblokkeerd](docs/bewijs/21-merge-geblokkeerd.png). De laatste is een samenvatting van de merge-status uit de GitHub API; de officiële run- en PR-links hierboven zijn leidend.
 - **Niet mergen:** de proofbranch en PR #2 blijven bewust open staan als bewijs.
 
+## Terugdraaien
+
+- **Opgeleverd werk:** commit `4257043` (`42570436647c6e743fbb1004f0ca0a12eafd7dae`) bevat de workflow, `NOTES.md` en alle screenshots. De commit daarna voegt alleen deze terugdraai-notitie toe.
+- **Terug naar de situatie vóór deze CI-stap:** `git reset --hard 7c6330f`.
+- **Terug naar het opgeleverde werk:** `git reset --hard 4257043`.
+
 # Notities — klantenlijst
 
 Datum: 2026-12-16

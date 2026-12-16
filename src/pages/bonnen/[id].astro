@@ -4,9 +4,13 @@ import {
   datumTijd,
   foutmelding,
   kanBewerken,
+  kanFactureren,
+  kanTerugzetten,
   STATUS_KLEUR,
   STATUS_LABEL,
+  urenWeergave,
   type Werkbon,
+  type WerkbonOvergang,
 } from '../../lib/toegang';
 
 const actief = Astro.locals.actiefBedrijf;
@@ -17,6 +21,9 @@ const id = Astro.params.id ?? '';
 let actieFout = '';
 let bewaardeKlant: string | null = null;
 let bewaardeOmschrijving: string | null = null;
+let bewaardeUren: string | null = null;
+let bewaardeMateriaal: string | null = null;
+let bewaardeRedenTerug = '';
 
 if (Astro.request.method === 'POST') {
   const form = await Astro.request.formData();
@@ -25,15 +32,30 @@ if (Astro.request.method === 'POST') {
   if (actie === 'opslaan') {
     const klant = String(form.get('klant') ?? '').trim();
     const omschrijving = String(form.get('omschrijving') ?? '');
+    const urenTekst = String(form.get('uren') ?? '').trim().replace(',', '.');
+    const materiaal = String(form.get('materiaal') ?? '');
+    const uren = Number(urenTekst);
+    const urenGeldig =
+      urenTekst !== '' &&
+      Number.isFinite(uren) &&
+      uren >= 0 &&
+      uren <= 999.99 &&
+      Math.abs(uren * 100 - Math.round(uren * 100)) < 1e-9;
     bewaardeKlant = klant;
     bewaardeOmschrijving = omschrijving;
+    bewaardeUren = urenTekst;
+    bewaardeMateriaal = materiaal;
 
     if (!klant) {
       actieFout = 'Vul een klant in.';
+    } else if (!urenGeldig) {
+      actieFout = 'Vul geldige uren in (0 tot en met 999,99, maximaal twee decimalen).';
+    } else if (materiaal.length > 4000) {
+      actieFout = 'Materiaal mag maximaal 4000 tekens bevatten.';
     } else {
       const { data, error } = await Astro.locals.supabase
         .from('werkbonnen')
-        .update({ klant, omschrijving })
+        .update({ klant, omschrijving, uren, materiaal })
         .eq('id', id)
         .eq('bedrijf_id', actief.bedrijf_id)
         .select('id')
@@ -70,6 +92,25 @@ if (Astro.request.method === 'POST') {
       if (error) actieFout = foutmelding(error);
       else return Astro.redirect(`/bonnen/${id}?bericht=afgewezen`, 303);
     }
+  } else if (actie === 'factureren') {
+    const { error } = await Astro.locals.supabase.rpc('factureer_werkbon', { p_id: id });
+    if (error) actieFout = foutmelding(error);
+    else return Astro.redirect(`/bonnen/${id}?bericht=gefactureerd`, 303);
+  } else if (actie === 'terugzetten') {
+    const reden = String(form.get('reden_terug') ?? '').trim();
+    bewaardeRedenTerug = reden;
+    if (!reden) {
+      actieFout = 'Geef een reden op om de bon terug te zetten naar concept.';
+    } else if (reden.length > 1000) {
+      actieFout = 'De reden mag maximaal 1000 tekens bevatten.';
+    } else {
+      const { error } = await Astro.locals.supabase.rpc('zet_werkbon_terug', {
+        p_id: id,
+        p_reden: reden,
+      });
+      if (error) actieFout = foutmelding(error);
+      else return Astro.redirect(`/bonnen/${id}?bericht=teruggezet`, 303);
+    }
   } else {
     actieFout = 'Onbekende actie.';
   }
@@ -88,9 +129,22 @@ if (!bon) {
   Astro.response.status = 404;
 }
 
+const overgangen: WerkbonOvergang[] = [];
 const namen = new Map<string, string>();
 if (bon) {
-  const ids = [...new Set([bon.aangemaakt_door, bon.ingediend_door, bon.beoordeeld_door].filter(Boolean) as string[])];
+  const { data: overgangenData } = await Astro.locals.supabase
+    .from('werkbon_overgangen')
+    .select('*')
+    .eq('werkbon_id', bon.id)
+    .eq('bedrijf_id', actief.bedrijf_id)
+    .order('id', { ascending: true });
+  if (overgangenData) overgangen.push(...(overgangenData as WerkbonOvergang[]));
+
+  const ids = [
+    ...new Set(
+      [bon.aangemaakt_door, bon.ingediend_door, bon.beoordeeld_door, ...overgangen.map((o) => o.door)].filter(Boolean) as string[],
+    ),
+  ];
   if (ids.length > 0) {
     const { data: profielen } = await Astro.locals.supabase.from('profielen').select('id, naam').in('id', ids);
     for (const p of (profielen ?? []) as { id: string; naam: string }[]) namen.set(p.id, p.naam);
@@ -103,13 +157,20 @@ const berichten: Record<string, string> = {
   ingeleverd: 'Werkbon ingeleverd bij de planner.',
   goedgekeurd: 'Werkbon goedgekeurd.',
   afgewezen: 'Werkbon afgewezen. De monteur kan de bon aanpassen en opnieuw inleveren.',
+  gefactureerd: 'Werkbon gefactureerd.',
+  teruggezet: 'Werkbon teruggezet naar concept. De monteur kan de bon weer aanpassen.',
 };
 const bericht = berichten[Astro.url.searchParams.get('bericht') ?? ''] ?? '';
 
 const magBewerken = bon ? kanBewerken(bon, user.id) : false;
 const magBeoordelen = Boolean(bon && actief.rol !== 'monteur' && bon.status === 'ingediend');
+const magFactureren = bon ? kanFactureren(bon, actief.rol) : false;
+const magTerugzetten = bon ? kanTerugzetten(bon, actief.rol) : false;
 const klantWaarde = bewaardeKlant ?? bon?.klant ?? '';
 const omschrijvingWaarde = bewaardeOmschrijving ?? bon?.omschrijving ?? '';
+const urenWaarde = bewaardeUren ?? String(Number(bon?.uren ?? 0));
+const materiaalWaarde = bewaardeMateriaal ?? bon?.materiaal ?? '';
+const urenLabel = urenWeergave(bon?.uren);
 ---
 
 <AppLayout titel={bon ? `Werkbon · ${bon.klant}` : 'Werkbon'} actief="bonnen">
@@ -152,6 +213,23 @@ const omschrijvingWaarde = bewaardeOmschrijving ?? bon?.omschrijving ?? '';
               )}
             </section>
 
+            <section class="kaart kaart-inhoud" aria-label="Uren en materiaal">
+              <h2>Uren en materiaal</h2>
+              <dl class="meta-lijst" style="margin-top: 14px;">
+                <div class="meta-rij">
+                  <dt>Uren</dt>
+                  <dd class="mono">{urenLabel} uur</dd>
+                </div>
+                <div class="meta-rij">
+                  <dt>Materiaal</dt>
+                  <dd style="white-space: pre-wrap; text-align: left; font-weight: 500;">{bon.materiaal || 'Geen materiaal ingevuld.'}</dd>
+                </div>
+              </dl>
+              {bon.status !== 'concept' && bon.status !== 'afgewezen' && (
+                <p class="klein muted" style="margin-top: 12px;">Na inleveren zijn uren en materiaal vergrendeld.</p>
+              )}
+            </section>
+
             {bon.status === 'afgewezen' && (
               <div class="reden-box" role="status">
                 <strong>Reden van afwijzing</strong>
@@ -159,7 +237,7 @@ const omschrijvingWaarde = bewaardeOmschrijving ?? bon?.omschrijving ?? '';
               </div>
             )}
 
-            {bon.status === 'goedgekeurd' && (
+            {(bon.status === 'goedgekeurd' || bon.status === 'gefactureerd') && (
               <div class="goedkeur-box" role="status">
                 Goedgekeurd door {namen.get(bon.beoordeeld_door ?? '') ?? 'de planner'} op {datumTijd(bon.beoordeeld_op)}.
               </div>
@@ -170,7 +248,7 @@ const omschrijvingWaarde = bewaardeOmschrijving ?? bon?.omschrijving ?? '';
                 <div class="kaart-kop">
                   <div>
                     <h2>Bon aanpassen</h2>
-                    <p>Je kunt de klant en omschrijving wijzigen zolang de bon concept of afgewezen is.</p>
+                    <p>Je kunt klant, omschrijving, uren en materiaal wijzigen zolang de bon concept of afgewezen is.</p>
                   </div>
                 </div>
                 <div class="kaart-inhoud">
@@ -184,6 +262,24 @@ const omschrijvingWaarde = bewaardeOmschrijving ?? bon?.omschrijving ?? '';
                       <label for="omschrijving">Omschrijving</label>
                       <textarea id="omschrijving" name="omschrijving" maxlength="4000">{omschrijvingWaarde}</textarea>
                     </div>
+                    <div class="veld">
+                      <label for="uren">Uren</label>
+                      <input
+                        id="uren"
+                        name="uren"
+                        type="text"
+                        inputmode="decimal"
+                        required
+                        value={urenWaarde}
+                        placeholder="0"
+                        autocomplete="off"
+                      />
+                      <span class="veld-hint">Totaal bestede uren, bijvoorbeeld 2,5.</span>
+                    </div>
+                    <div class="veld">
+                      <label for="materiaal">Materiaal</label>
+                      <textarea id="materiaal" name="materiaal" maxlength="4000" placeholder="Bijv. 2 meter kabel en een lasdoos.">{materiaalWaarde}</textarea>
+                    </div>
                     <div class="form-acties">
                       <button type="submit" class="knop knop-secundair">Wijzigingen opslaan</button>
                     </div>
@@ -191,6 +287,51 @@ const omschrijvingWaarde = bewaardeOmschrijving ?? bon?.omschrijving ?? '';
                 </div>
               </section>
             )}
+
+            <section class="kaart">
+              <div class="kaart-kop">
+                <div>
+                  <h2>Historie</h2>
+                  <p>Wie de status wijzigde, wanneer en waarom.</p>
+                </div>
+              </div>
+              {overgangen.length === 0 ? (
+                <div class="leeg">
+                  <strong>Nog geen statuswijzigingen vastgelegd</strong>
+                  Nieuwe statuswijzigingen verschijnen hier automatisch.
+                </div>
+              ) : (
+                <div class="tabel-wrap">
+                  <table class="tabel" aria-label="Historie van statuswijzigingen" style="min-width: 560px;">
+                    <thead>
+                      <tr>
+                        <th>Wie</th>
+                        <th>Wanneer</th>
+                        <th>Van</th>
+                        <th>Naar</th>
+                        <th>Reden</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {overgangen.map((overgang) => (
+                        <tr>
+                          <td>{namen.get(overgang.door) ?? 'Onbekend'}</td>
+                          <td class="mono">{datumTijd(overgang.op)}</td>
+                          <td>{STATUS_LABEL[overgang.van]}</td>
+                          <td>{STATUS_LABEL[overgang.naar]}</td>
+                          <td style="white-space: normal;">
+                            {overgang.reden &&
+                            !(bon.status === 'afgewezen' && overgang.naar === 'afgewezen' && overgang.reden === bon.afwijzingsreden)
+                              ? overgang.reden
+                              : '—'}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </section>
           </div>
 
           <aside class="kaart kaart-inhoud" aria-label="Details en acties">
@@ -250,15 +391,47 @@ const omschrijvingWaarde = bewaardeOmschrijving ?? bon?.omschrijving ?? '';
               </div>
             )}
 
+            {magFactureren && (
+              <div class="actie-blok">
+                <h3>Factureren</h3>
+                <p class="klein muted">Markeer de goedgekeurde bon als gefactureerd. Daarna is de bon definitief.</p>
+                <form method="post">
+                  <input type="hidden" name="actie" value="factureren" />
+                  <button type="submit" class="knop knop-primair knop-vol">Factureren</button>
+                </form>
+              </div>
+            )}
+
+            {magTerugzetten && (
+              <div class="actie-blok">
+                <h3>Terugzetten naar concept</h3>
+                <p class="klein muted">Alleen met een reden. De monteur kan de bon daarna weer aanpassen; de historie blijft bewaard.</p>
+                <form method="post" class="form-grid">
+                  <input type="hidden" name="actie" value="terugzetten" />
+                  <div class="veld">
+                    <label for="reden_terug">Reden voor terugzetten naar concept</label>
+                    <textarea id="reden_terug" name="reden_terug" required maxlength="1000" placeholder="Bijv. Uren kloppen niet." style="min-height: 88px;">{bewaardeRedenTerug}</textarea>
+                  </div>
+                  <button type="submit" class="knop knop-gevaar knop-vol">Terugzetten naar concept</button>
+                </form>
+              </div>
+            )}
+
             {bon.status === 'ingediend' && actief.rol === 'monteur' && (
               <div class="actie-blok">
                 <div class="melding melding-info" style="margin: 0;">Deze bon wacht op beoordeling door de planner.</div>
               </div>
             )}
 
-            {bon.status === 'goedgekeurd' && (
+            {bon.status === 'goedgekeurd' && actief.rol === 'monteur' && (
               <div class="actie-blok">
-                <p class="klein muted">Deze bon is afgerond en kan niet meer worden gewijzigd.</p>
+                <p class="klein muted">Deze bon is goedgekeurd en kan niet meer worden gewijzigd.</p>
+              </div>
+            )}
+
+            {bon.status === 'gefactureerd' && (
+              <div class="actie-blok">
+                <p class="klein muted">Deze bon is gefactureerd en definitief. Er zijn geen acties meer mogelijk.</p>
               </div>
             )}
           </aside>

@@ -2,9 +2,9 @@
 
 WerkBon is een lokale webapplicatie voor bedrijven waar monteurs werkbonnen invullen en planners ze goedkeuren. Meerdere bedrijven kunnen dezelfde installatie gebruiken en zien elkaars bonnen, leden en profielen niet.
 
-- **Monteur:** maakt eigen werkbonnen, bewerkt eigen concepten en afgewezen bonnen en levert ze in.
-- **Planner:** ziet alle werkbonnen van het eigen bedrijf en keurt ingediende bonnen goed of wijst ze met een reden af.
-- **Eigenaar:** ziet en beoordeelt alle bonnen van het eigen bedrijf en beheert de leden en hun rollen.
+- **Monteur:** maakt eigen werkbonnen, bewerkt eigen concepten en afgewezen bonnen (inclusief uren en materiaal) en levert ze in.
+- **Planner:** ziet alle werkbonnen van het eigen bedrijf, keurt ingediende bonnen goed of wijst ze met een reden af, factureert goedgekeurde bonnen en kan een bon met een reden terugzetten naar concept.
+- **Eigenaar:** ziet en beoordeelt alle bonnen van het eigen bedrijf, kan factureren en terugzetten, en beheert de leden en hun rollen.
 - **Niet ingelogd:** heeft geen toegang tot gegevens of functies.
 
 De applicatie gebruikt Astro met server-rendering en Supabase lokaal (PostgreSQL, Auth en PostgREST). Beveiliging zit in de database met Row Level Security; de interface is geen beveiligingsgrens.
@@ -57,9 +57,9 @@ Elke cel heeft een vaste code. Dezelfde codes staan in de testbeschrijvingen, zo
 | Rol | Lezen | Bon aanmaken | Inhoud bewerken | Inleveren | Goedkeuren / afwijzen | Leden beheren |
 |---|---|---|---|---|---|---|
 | Niet ingelogd | `0` rijen op elke tabel via de API; schrijf-RPC’s geven `42501` (`ANON-LEZEN`) | Nee (`ANON-AANMAKEN`) | Nee (`ANON-BEWERKEN`) | Nee (`ANON-INLEVEREN`) | Nee (`ANON-KEUREN`) | Nee (`ANON-LEDEN`) |
-| Monteur | Eigen bonnen in het eigen bedrijf (`MON-LEZEN`) | Ja, via `maak_werkbon` (`MON-AANMAKEN`) | Eigen concept of afgewezen bon (`klant`, `omschrijving`) (`MON-BEWERKEN`) | Eigen concept of afgewezen bon (`MON-INLEVEREN`) | Nee (`MON-KEUREN`) | Nee (`MON-LEDEN`) |
-| Planner | Alle bonnen van het eigen bedrijf (`PLAN-LEZEN`) | Ja, via `maak_werkbon` (`PLAN-AANMAKEN`) | Alleen eigen concept of afgewezen bon (`PLAN-BEWERKEN`) | Alleen eigen concept of afgewezen bon (`PLAN-INLEVEREN`) | Ja, ook een eigen ingediende bon (`PLAN-KEUREN`) | Nee (`PLAN-LEDEN`) |
-| Eigenaar | Alle bonnen van het eigen bedrijf (`EIG-LEZEN`) | Ja, via `maak_werkbon` (`EIG-AANMAKEN`) | Alleen eigen concept of afgewezen bon (`EIG-BEWERKEN`) | Alleen eigen concept of afgewezen bon (`EIG-INLEVEREN`) | Ja (`EIG-KEUREN`) | Ja, via `voeg_lid_toe` en `wijzig_lid` (`EIG-LEDEN`) |
+| Monteur | Eigen bonnen in het eigen bedrijf (`MON-LEZEN`) | Ja, via `maak_werkbon` (`MON-AANMAKEN`) | Eigen concept of afgewezen bon (`klant`, `omschrijving`, `uren`, `materiaal`) (`MON-BEWERKEN`) | Eigen concept of afgewezen bon (`MON-INLEVEREN`) | Nee (`MON-KEUREN`) | Nee (`MON-LEDEN`) |
+| Planner | Alle bonnen van het eigen bedrijf (`PLAN-LEZEN`) | Ja, via `maak_werkbon` (`PLAN-AANMAKEN`) | Alleen eigen concept of afgewezen bon (`klant`, `omschrijving`, `uren`, `materiaal`) (`PLAN-BEWERKEN`) | Alleen eigen concept of afgewezen bon (`PLAN-INLEVEREN`) | Ja, ook een eigen ingediende bon (`PLAN-KEUREN`) | Nee (`PLAN-LEDEN`) |
+| Eigenaar | Alle bonnen van het eigen bedrijf (`EIG-LEZEN`) | Ja, via `maak_werkbon` (`EIG-AANMAKEN`) | Alleen eigen concept of afgewezen bon (`klant`, `omschrijving`, `uren`, `materiaal`) (`EIG-BEWERKEN`) | Alleen eigen concept of afgewezen bon (`EIG-INLEVEREN`) | Ja (`EIG-KEUREN`) | Ja, via `voeg_lid_toe` en `wijzig_lid` (`EIG-LEDEN`) |
 
 ### Tests per matrixcel
 
@@ -98,7 +98,10 @@ Aanvullend:
 - Een planner of eigenaar kan geen inhoud van andermans bon wijzigen, alleen beoordelen.
 - De eigenaar mag ook goedkeuren. De planner is de dagelijkse rol; de eigenaar heeft dezelfde bevoegdheid plus ledenbeheer.
 - Een planner of eigenaar mag een eigen ingediende bon goedkeuren. Er is geen verplichte tweede beoordelaar; dat past bij kleine teams met één planner.
-- Een bon doorloopt `concept` → `ingediend` → `goedgekeurd` of `afgewezen`. Een afgewezen bon kan worden aangepast en opnieuw ingediend. Goedgekeurd en afgewezen zijn daarna vergrendeld.
+- Een bon doorloopt `concept` → `ingediend` → `goedgekeurd` → `gefactureerd`, of vanaf `ingediend` naar `afgewezen`. Een afgewezen bon kan worden aangepast en opnieuw ingediend. `gefactureerd` is eindstatus.
+- Planner en eigenaar kunnen een bon vanuit `ingediend`, `goedgekeurd` of `afgewezen` met een verplichte reden terugzetten naar `concept`; de monteur kan hem dan weer aanpassen. De reden en eerdere goedkeuringen blijven in het log staan.
+- Uren en materiaal zijn bewerkbaar zolang de bon `concept` of `afgewezen` is. Vanaf `ingediend` vergrendelt de bestaande RLS-policy `werkbonnen_update_eigen_concept` deze velden.
+- Elke statuswijziging wordt in dezelfde transactie vastgelegd in `werkbon_overgangen` (van, naar, wie, wanneer en reden). De log is voor applicatierollen alleen leesbaar en niet te wijzigen, verwijderen of legen.
 - De laatste actieve eigenaar van een bedrijf kan niet worden gedegradeerd of gedeactiveerd.
 
 ## Datamodel en `bedrijf_id`
@@ -109,6 +112,7 @@ Aanvullend:
 | `public.profielen` | Nee | Een profiel is één globale login. Dezelfde persoon kan bij meerdere bedrijven horen; een vaste `bedrijf_id` zou dat onmogelijk maken. |
 | `public.lidmaatschappen` | Ja | Koppelt een profiel aan een bedrijf met een rol en `actief`. |
 | `public.werkbonnen` | Ja | Elke bon hoort bij precies één bedrijf. |
+| `public.werkbon_overgangen` | Ja | Onveranderlijk log van statusovergangen per bon; zichtbaar voor planner/eigenaar en voor de monteur bij eigen bonnen. |
 | `auth.users` | Nee | Beheert Supabase Auth zelf; hier staan geen bedrijfsgegevens. De profieltabel en trigger koppelen een login aan een profiel. |
 
 `werkbonnen` heeft samengestelde foreign keys naar `lidmaatschappen (bedrijf_id, user_id)` voor de auteur, indiener en beoordelaar. Daardoor kan zelfs een beheerder geen bon opslaan met een auteur of keurder uit een ander bedrijf.
@@ -145,14 +149,14 @@ Aanvullend:
 ## Tests en bewijs
 
 ```bash
-npx supabase test db       # pgTAP: 181 asserties voor toegangsmatrix, werkbonflow, tenantisolatie en rechtenmatrix
-npm run test:e2e           # Playwright: 10 tests voor UI-flow, multi-bedrijf, tenantisolatie, team, CSRF
-npm run test:negatief      # hoort te falen: bewuste negatieve controle (1 test)
+npx supabase test db       # pgTAP: 274 asserties voor toegangsmatrix, werkbonflow, tenantisolatie, rechtenmatrix en statusovergangen
+npm run test:e2e           # Playwright: 12 tests voor UI-flow, statusflow, multi-bedrijf, tenantisolatie, team, CSRF
+npm run test:negatief      # hoort te falen: bewuste negatieve controles (2 tests)
 npm run check              # TypeScript/Astro-controle
 npm run build              # productiebuild
 ```
 
-De negatieve controle in `tests/negatief/negatieve-controle.spec.ts` laat een monteur via de API zijn eigen ingediende bon goedkeuren en verwacht ten onrechte dat dat lukt. De database weigert met `niet_toegestaan`; daarom faalt precies deze test. Hij staat in een aparte Playwright-configuratie, wordt nooit overgeslagen en hoort niet in de groene suite. De normale suite draait alleen `tests/e2e`.
+De negatieve controles in `tests/negatief/` laten zien dat de database ongeoorloofde acties echt weigert. `negatieve-controle.spec.ts` laat een monteur via de API zijn eigen ingediende bon goedkeuren; `statusovergang-negatief.spec.ts` laat een planner via de API een concept direct factureren. De database weigert beide keren; daarom falen precies deze twee tests bewust. Ze staan in een aparte Playwright-configuratie, worden nooit overgeslagen en horen niet in de groene suite. De normale suite draait alleen `tests/e2e`.
 
 ### Screenshots
 
@@ -163,6 +167,10 @@ De negatieve controle in `tests/negatief/negatieve-controle.spec.ts` laat een mo
 - [Planner: goedgekeurde bon](docs/bewijs/05-planner-goedgekeurd.png)
 - [Twee bedrijven: Tessa als planner in bedrijf B](docs/bewijs/06-twee-bedrijven-b.png)
 - [Eigenaar: team en rollen](docs/bewijs/07-eigenaar-team.png)
+- [Monteur: ingediend, uren en materiaal vergrendeld](docs/bewijs/09-monteur-ingediend-vergrendeld.png)
+- [Planner: terugzetten met reden](docs/bewijs/10-planner-terugzetten-reden.png)
+- [Historie met eerdere goedkeuring en reden](docs/bewijs/11-historie-overgangen.png)
+- [Planner: gefactureerd en definitief](docs/bewijs/12-gefactureerd-definitief.png)
 
 ## Ontwerpaanval
 
@@ -191,13 +199,14 @@ Een aparte reviewer heeft alleen aangevallen en geen ontwerp geschreven. Hij von
 - **Lijst toont maximaal 1000 bonnen per bedrijf.** De seed heeft 100 bonnen per bedrijf. Voor grotere volumes is paginering of server-side tellen nodig; boven 1000 zijn totalen en oude bonnen in de UI niet volledig.
 - **Publieke registratie staat uit.** Accounts worden lokaal geseed of via de Supabase-beheer-API aangemaakt; er is geen zelfregistratiepagina. Op een hosted Supabase-project moet `enable_signup` daar ook uit staan.
 - **Server-side login deelt het IP voor auth-rate-limits.** Eén anonieme client kan daardoor de loginquota voor iedereen uitputten; de UI toont dan wel een aparte rate-limitmelding. Voor productie moeten de Auth-limieten worden verhoogd of de login worden verplaatst.
+- **Overgangslog is append-only voor de applicatie.** `anon` en `authenticated` kunnen de log alleen lezen via RLS; wijzigen, verwijderen en legen worden door rechten en triggers geweigerd. Tabelbeheer en de seed kunnen tijdens onderhoud of een reset om die triggers heen. Bestaande seedbonnen hebben geen historie; het log start bij de eerste overgang na de migratie.
 
 ## Terugdraaien
 
-Het werk staat als één checkpoint-commit op de branch `stap-01-opzetten`, gemarkeerd met de tag `checkpoint-werkbon`, en is niet naar `main` gepusht. Terug naar dat checkpoint:
+Het werk staat in één commit op de branch `stap-04-opzetten` en is niet naar `main` gepusht. Terug naar de situatie vóór deze stap:
 
 ```bash
-git reset --hard checkpoint-werkbon
+git reset --hard 745b3ef
 ```
 
-De tag staat alleen lokaal. De commit-hash staat in de oplevering en is op te vragen met `git rev-parse checkpoint-werkbon`.
+De oplevercommit is op te vragen met `git rev-parse HEAD`.

@@ -44,6 +44,7 @@ const tellingen = {
   concept: bonnen.filter((b) => b.status === 'concept').length,
   ingediend: bonnen.filter((b) => b.status === 'ingediend').length,
   goedgekeurd: bonnen.filter((b) => b.status === 'goedgekeurd').length,
+  gefactureerd: bonnen.filter((b) => b.status === 'gefactureerd').length,
   afgewezen: bonnen.filter((b) => b.status === 'afgewezen').length,
 };
 
@@ -97,6 +98,10 @@ const sub = actief
           <div class="stat">
             <div class="stat-label"><span class="stat-stip groen"></span>Goedgekeurd</div>
             <div class="stat-waarde">{tellingen.goedgekeurd}</div>
+          </div>
+          <div class="stat">
+            <div class="stat-label"><span class="stat-stip amber"></span>Gefactureerd</div>
+            <div class="stat-waarde">{tellingen.gefactureerd}</div>
           </div>
           <div class="stat">
             <div class="stat-label"><span class="stat-stip rood"></span>Afgewezen</div>

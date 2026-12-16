@@ -71,6 +71,13 @@ values
   ('22222222-2222-4222-8222-222222222222', 'cccccccc-0000-4000-8000-000000000001', 'planner', true)
 on conflict (bedrijf_id, user_id) do update set rol = excluded.rol, actief = excluded.actief;
 
+-- De overgangslog is voor de applicatie onveranderlijk. De seed ruimt als beheerder
+-- alleen de demo-historie op, zodat de demo-bonnen opnieuw kunnen worden opgebouwd.
+alter table public.werkbon_overgangen disable trigger user;
+delete from public.werkbon_overgangen
+where bedrijf_id in ('11111111-1111-4111-8111-111111111111', '22222222-2222-4222-8222-222222222222');
+alter table public.werkbon_overgangen enable trigger user;
+
 delete from public.werkbonnen
 where bedrijf_id in ('11111111-1111-4111-8111-111111111111', '22222222-2222-4222-8222-222222222222');
 

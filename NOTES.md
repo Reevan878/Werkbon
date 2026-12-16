@@ -32,3 +32,25 @@ De lokale database stond vóór deze stap op 206 bonnen (bedrijf A: 106, B: 100)
 - Een bon van bedrijf A koppelen aan een klant van bedrijf B wordt geweigerd door de samengestelde FK `werkbon_klant_binnen_bedrijf`.
 - `anon` leest 0 rijen uit `klanten`; `authenticated` heeft in deze stap geen leesrecht op `klanten`.
 - Na de rollback zijn de aantallen ongewijzigd: 200 bonnen, 200 klanten, 0 bonnen zonder `klant_id`.
+
+# Notities — foto's en private opslag
+
+Datum: 2026-12-16
+
+## Besluiten
+
+- **Private bucket:** `werkbon-fotos`, `public = false`, limiet 5 MiB (5.242.880 bytes), alleen `image/jpeg` en `image/png`.
+- **Pad in de database, geen URL:** `werkbon_fotos.pad` is `bedrijf_id/werkbon_id/foto-id.jpg|png`. De database genereert en controleert het pad. De app slaat geen signed of publieke URL op.
+- **Servercontrole op bytes:** de uploadroute leest de werkelijke bytes en controleert magic bytes en lengte. Bestandsnaam en `Content-Type`-label van de browser bepalen het type niet. De bucketlimiet blijft als tweede slot.
+- **Bekijken via sessie en RLS:** de app-route `/bonnen/[id]/fotos/[fotoId]` controleert de sessie en haalt de bytes met de sessie van de gebruiker uit Storage. Er is geen service-role key en geen signed URL.
+- **Rechten:** foto's toevoegen en verwijderen mag alleen de auteur van een `concept`- of `afgewezen` bon. Bekijken volgt de bestaande bonrechten (monteur eigen bonnen; planner/eigenaar eigen bedrijf).
+- **Verwijderregel:** `werkbon_fotos` heeft `on delete restrict` naar `werkbonnen`. Een bon met foto's kan niet worden verwijderd. De auteur verwijdert een foto via de app; die actie verwijdert eerst het Storage-object en daarna de metadata.
+- **Geen signed URL's en geen tekenfunctionaliteit:** tekenen op de telefoon is nog niet gebouwd en vraagt om een apart ontwerp met een eenmalige klantlink of token.
+
+## Bewijs
+
+- **pgTAP:** 304 asserties in 6 bestanden groen na `npx supabase db reset`. Nieuw: `supabase/tests/006_werkbon_fotos.test.sql` met 30 asserties voor bucket, RLS, paden, validatie en verwijderregel.
+- **Playwright E2E:** 17 tests groen, waarvan 5 nieuwe fototests in `tests/e2e/fotos.spec.ts` en `tests/e2e/fotos-ui.spec.ts`.
+- **Negatieve controle:** 3 tests falen expres, waaronder `tests/negatief/foto-toegang-negatief.spec.ts`. Die test bewijst eerst dat Storage-RLS de download van B weigert en faalt daarna op de verwachting dat B de bytes toch kreeg.
+- **Controles:** `npm run check` (0 fouten), `npm run build` en de vier screenshots in `docs/bewijs/13` tot en met `16`.
+- **Reset nodig:** na E2E- en negatieve tests kloppen de seedtellingen niet meer voor pgTAP. Daarom eerst `npx supabase db reset` en dan `npm test`.

@@ -2,10 +2,12 @@
 
 WerkBon is een lokale webapplicatie voor bedrijven waar monteurs werkbonnen invullen en planners ze goedkeuren. Meerdere bedrijven kunnen dezelfde installatie gebruiken en zien elkaars bonnen, leden en profielen niet.
 
-- **Monteur:** maakt eigen werkbonnen, bewerkt eigen concepten en afgewezen bonnen (inclusief uren en materiaal) en levert ze in.
+- **Monteur:** maakt eigen werkbonnen, bewerkt eigen concepten en afgewezen bonnen (inclusief uren, materiaal en foto's) en levert ze in.
 - **Planner:** ziet alle werkbonnen van het eigen bedrijf, keurt ingediende bonnen goed of wijst ze met een reden af, factureert goedgekeurde bonnen en kan een bon met een reden terugzetten naar concept.
 - **Eigenaar:** ziet en beoordeelt alle bonnen van het eigen bedrijf, kan factureren en terugzetten, en beheert de leden en hun rollen.
 - **Niet ingelogd:** heeft geen toegang tot gegevens of functies.
+
+Foto's horen bij een werkbon en staan in een private bucket. Alleen het pad staat in de database; bekijken loopt via de sessie en RLS van de gebruiker.
 
 De applicatie gebruikt Astro met server-rendering en Supabase lokaal (PostgreSQL, Auth en PostgREST). Beveiliging zit in de database met Row Level Security; de interface is geen beveiligingsgrens.
 
@@ -101,6 +103,7 @@ Aanvullend:
 - Een bon doorloopt `concept` → `ingediend` → `goedgekeurd` → `gefactureerd`, of vanaf `ingediend` naar `afgewezen`. Een afgewezen bon kan worden aangepast en opnieuw ingediend. `gefactureerd` is eindstatus.
 - Planner en eigenaar kunnen een bon vanuit `ingediend`, `goedgekeurd` of `afgewezen` met een verplichte reden terugzetten naar `concept`; de monteur kan hem dan weer aanpassen. De reden en eerdere goedkeuringen blijven in het log staan.
 - Uren en materiaal zijn bewerkbaar zolang de bon `concept` of `afgewezen` is. Vanaf `ingediend` vergrendelt de bestaande RLS-policy `werkbonnen_update_eigen_concept` deze velden.
+- Foto's bekijken volgt de bonrechten: de monteur ziet foto's van eigen bonnen, planner en eigenaar zien alle foto's van het eigen bedrijf. Foto's toevoegen en verwijderen mag alleen de auteur van een `concept`- of `afgewezen` bon.
 - Elke statuswijziging wordt in dezelfde transactie vastgelegd in `werkbon_overgangen` (van, naar, wie, wanneer en reden). De log is voor applicatierollen alleen leesbaar en niet te wijzigen, verwijderen of legen.
 - De laatste actieve eigenaar van een bedrijf kan niet worden gedegradeerd of gedeactiveerd.
 
@@ -113,11 +116,12 @@ Aanvullend:
 | `public.lidmaatschappen` | Ja | Koppelt een profiel aan een bedrijf met een rol en `actief`. |
 | `public.werkbonnen` | Ja | Elke bon hoort bij precies één bedrijf. |
 | `public.werkbon_overgangen` | Ja | Onveranderlijk log van statusovergangen per bon; zichtbaar voor planner/eigenaar en voor de monteur bij eigen bonnen. |
+| `public.werkbon_fotos` | Ja | Metadata per foto: het pad in de private bucket, type, grootte, uploader en tijdstip. Geen tijdelijke of publieke URL. |
 | `auth.users` | Nee | Beheert Supabase Auth zelf; hier staan geen bedrijfsgegevens. De profieltabel en trigger koppelen een login aan een profiel. |
 
 `werkbonnen` heeft samengestelde foreign keys naar `lidmaatschappen (bedrijf_id, user_id)` voor de auteur, indiener en beoordelaar. Daardoor kan zelfs een beheerder geen bon opslaan met een auteur of keurder uit een ander bedrijf.
 
-## Vijf wat-als-vragen
+## Zes wat-als-vragen
 
 1. **Wat als iemand bij twee bedrijven werkt?**
    Er is één rij in `lidmaatschappen` per bedrijf, met per bedrijf een eigen rol. `twee@werkbon.test` is monteur in A en planner in B. In A ziet die persoon alleen de eigen 10 bonnen; in B alle 100 bonnen. De cookie `werkbon_bedrijf` kiest welk bedrijf de interface toont, maar de rol en toegang worden per query uit `lidmaatschappen` gehaald. Een bon van bedrijf A kan niet met de rol in B worden goedgekeurd.
@@ -134,9 +138,12 @@ Aanvullend:
 5. **Wat als iemand niet is ingelogd of de sessie is verlopen?**
    De middleware stuurt de browser naar `/login`. De rol `anon` mag alleen lezen, maar RLS heeft geen enkele anon-policy, dus directe tabelqueries geven 0 rijen. Schrijf-RPC’s en `public` mogen niets uitvoeren; die eindigen in `42501`. Een verlopen toegangstoken wordt via de refresh-token vernieuwd of de gebruiker moet opnieuw inloggen.
 
+6. **Wat als iemand uit bedrijf B het pad van een foto van A kent of raadt?**
+   De bucket is privaat en Storage-RLS koppelt elk object aan een zichtbare rij in `werkbon_fotos` en aan de rechten op de bon. B krijgt via de app-route `404`, via de publieke bucket-URL geen toegang en via de Storage API met eigen sessie een fout. De app gebruikt geen signed URL's en slaat er geen op in de database.
+
 ## Beveiliging in het kort
 
-- RLS staat aan op alle vier de tabellen. `anon` heeft alleen SELECT-rechten en geen policies, dus krijgt altijd 0 rijen; `authenticated` krijgt alleen de specifieke rechten uit de matrix.
+- RLS staat aan op alle domeintabellen: `bedrijven`, `profielen`, `lidmaatschappen`, `werkbonnen`, `werkbon_overgangen` en `werkbon_fotos`. `anon` heeft alleen SELECT-rechten en geen policies, dus krijgt altijd 0 rijen; `authenticated` krijgt alleen de specifieke rechten uit de matrix.
 - Schrijfacties lopen via `security definer`-functies met `set search_path = ''`; `public` en `anon` mogen ze niet uitvoeren.
 - De app gebruikt alleen de anon-key en de sessie van de ingelogde gebruiker. De service-role-key wordt niet in de applicatie gebruikt; alleen Supabase zelf en de seed hebben beheerrechten.
 - Publieke registratie staat uit. `voeg_lid_toe` accepteert alleen accounts met een bevestigd e-mailadres; `auth.users` is de bron van waarheid en wijzigingen in het login-e-mailadres worden via een trigger naar `profielen` doorgezet.
@@ -144,19 +151,24 @@ Aanvullend:
 - POST-verzoeken van een andere origin worden geweigerd met `403`, zowel door Astro als door een expliciete controle in de middleware.
 - De laatste eigenaar wordt onder een rijvergrendeling op alle actieve eigenaren beschermd, zodat twee gelijktijdige degradaties niet samen het bedrijf zonder eigenaar achterlaten. Zowel `wijzig_lid` als `voeg_lid_toe` voor bestaande leden gebruikt die controle.
 - Lengtebeperkingen voor klant, omschrijving, afwijzingsreden en namen staan ook in de database, niet alleen in het formulier.
+- Foto's staan in de private bucket `werkbon-fotos` met bucketlimiet 5 MiB en alleen `image/jpeg` en `image/png`. De uploadroute controleert daarnaast de echte bytes (magic bytes en werkelijke lengte), niet de bestandsnaam of het `Content-Type`-label van de browser.
+- Het fotopad wordt door de database bepaald als `bedrijf_id/werkbon_id/foto-id.jpg|png`; de app slaat alleen dat pad en metadata op. Weergeven gebeurt via de beveiligde serverroute met de sessie van de gebruiker, zonder signed URL en zonder service-role key.
+- Een werkbon met foto's kan niet worden verwijderd (`on delete restrict`). De auteur kan een foto alleen verwijderen zolang de bon `concept` of `afgewezen` is; die route verwijdert eerst het Storage-object en daarna de metadata.
 - Een eigenaar blijft het profiel van een gedeactiveerd lid zien om dat lid later te kunnen heractiveren; gewone leden zien alleen actieve leden van gedeelde bedrijven.
 
 ## Tests en bewijs
 
 ```bash
-npx supabase test db       # pgTAP: 274 asserties voor toegangsmatrix, werkbonflow, tenantisolatie, rechtenmatrix en statusovergangen
-npm run test:e2e           # Playwright: 12 tests voor UI-flow, statusflow, multi-bedrijf, tenantisolatie, team, CSRF
-npm run test:negatief      # hoort te falen: bewuste negatieve controles (2 tests)
+npx supabase test db       # pgTAP: 304 asserties voor toegangsmatrix, werkbonflow, tenantisolatie, rechtenmatrix, statusovergangen en foto's
+npm run test:e2e           # Playwright: 17 tests voor UI-flow, statusflow, multi-bedrijf, tenantisolatie, team, CSRF en foto's
+npm run test:negatief      # hoort te falen: bewuste negatieve controles (3 tests)
 npm run check              # TypeScript/Astro-controle
 npm run build              # productiebuild
 ```
 
-De negatieve controles in `tests/negatief/` laten zien dat de database ongeoorloofde acties echt weigert. `negatieve-controle.spec.ts` laat een monteur via de API zijn eigen ingediende bon goedkeuren; `statusovergang-negatief.spec.ts` laat een planner via de API een concept direct factureren. De database weigert beide keren; daarom falen precies deze twee tests bewust. Ze staan in een aparte Playwright-configuratie, worden nooit overgeslagen en horen niet in de groene suite. De normale suite draait alleen `tests/e2e`.
+De negatieve controles in `tests/negatief/` laten zien dat de database en Storage ongeoorloofde acties echt weigeren. `negatieve-controle.spec.ts` laat een monteur via de API zijn eigen ingediende bon goedkeuren; `statusovergang-negatief.spec.ts` laat een planner via de API een concept direct factureren; `foto-toegang-negatief.spec.ts` laat planner B de foto van monteur A via het exacte Storage-pad downloaden. De database en Storage weigeren alle drie de acties; daarom falen precies deze drie tests bewust. Ze staan in een aparte Playwright-configuratie, worden nooit overgeslagen en horen niet in de groene suite. De normale suite draait alleen `tests/e2e`.
+
+Let op: E2E- en negatieve tests laten testdata achter. Draai daarom vóór een schone pgTAP-run eerst `npx supabase db reset`.
 
 ### Screenshots
 
@@ -167,10 +179,15 @@ De negatieve controles in `tests/negatief/` laten zien dat de database ongeoorlo
 - [Planner: goedgekeurde bon](docs/bewijs/05-planner-goedgekeurd.png)
 - [Twee bedrijven: Tessa als planner in bedrijf B](docs/bewijs/06-twee-bedrijven-b.png)
 - [Eigenaar: team en rollen](docs/bewijs/07-eigenaar-team.png)
+- [Geen toegang tot bon van bedrijf B](docs/bewijs/08-geen-toegang-tot-bon-b.png)
 - [Monteur: ingediend, uren en materiaal vergrendeld](docs/bewijs/09-monteur-ingediend-vergrendeld.png)
 - [Planner: terugzetten met reden](docs/bewijs/10-planner-terugzetten-reden.png)
 - [Historie met eerdere goedkeuring en reden](docs/bewijs/11-historie-overgangen.png)
 - [Planner: gefactureerd en definitief](docs/bewijs/12-gefactureerd-definitief.png)
+- [Monteur: foto toegevoegd op de bon](docs/bewijs/13-fotos-bon.png)
+- [Planner B: foto van A geweigerd via de exacte route](docs/bewijs/14-foto-geweigerd-b.png)
+- [Monteur: serverfout bij een foto groter dan 5 MB](docs/bewijs/15-foto-validatie.png)
+- [Monteur: foto verwijderd, lege fotosectie](docs/bewijs/16-foto-verwijderd.png)
 
 ## Ontwerpaanval
 
@@ -200,13 +217,16 @@ Een aparte reviewer heeft alleen aangevallen en geen ontwerp geschreven. Hij von
 - **Publieke registratie staat uit.** Accounts worden lokaal geseed of via de Supabase-beheer-API aangemaakt; er is geen zelfregistratiepagina. Op een hosted Supabase-project moet `enable_signup` daar ook uit staan.
 - **Server-side login deelt het IP voor auth-rate-limits.** Eén anonieme client kan daardoor de loginquota voor iedereen uitputten; de UI toont dan wel een aparte rate-limitmelding. Voor productie moeten de Auth-limieten worden verhoogd of de login worden verplaatst.
 - **Overgangslog is append-only voor de applicatie.** `anon` en `authenticated` kunnen de log alleen lezen via RLS; wijzigen, verwijderen en legen worden door rechten en triggers geweigerd. Tabelbeheer en de seed kunnen tijdens onderhoud of een reset om die triggers heen. Bestaande seedbonnen hebben geen historie; het log start bij de eerste overgang na de migratie.
+- **Foto's zijn privé en vergrendelen met de bon.** Een foto toevoegen of verwijderen kan alleen de auteur van een `concept`- of `afgewezen` bon; na inleveren blijven de foto's staan en zijn ze alleen te bekijken volgens de bonrechten. Een bon met foto's kan niet worden verwijderd (`on delete restrict`); eerst moet de auteur de foto's verwijderen, wat het Storage-object en de metadata opruimt. Er worden geen signed URL's gebruikt of opgeslagen.
+- **Fotolimiet en bestandscontrole.** Maximaal 5 MiB per foto en alleen JPEG/PNG op basis van magic bytes. De bucketlimiet is een tweede slot op de deur; de serverroute weigert te grote of verkeerde bestanden al daarvoor. Foto's worden niet bewerkt; EXIF-gegevens blijven behouden.
+- **Tekenfunctionaliteit is nog niet gebouwd.** De klant laten tekenen op de telefoon vraagt om een apart ontwerp met een eenmalige klantlink of token, omdat `anon` bewust nergens toegang toe heeft.
 
 ## Terugdraaien
 
-Het werk staat in één commit op de branch `stap-04-opzetten` en is niet naar `main` gepusht. Terug naar de situatie vóór deze stap:
+Het werk staat in één commit op de branch `stap-06-opzetten` en is niet naar `main` gepusht. Terug naar de situatie vóór deze stap:
 
 ```bash
-git reset --hard 745b3ef
+git reset --hard 2d50966
 ```
 
 De oplevercommit is op te vragen met `git rev-parse HEAD`.

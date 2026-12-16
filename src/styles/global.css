@@ -982,6 +982,64 @@ table.tabel {
   font-size: 0.88rem;
 }
 
+/* Foto's */
+.foto-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: 12px;
+}
+
+.foto-item {
+  margin: 0;
+  display: grid;
+  gap: 8px;
+  align-content: start;
+}
+
+.foto-item img {
+  width: 100%;
+  aspect-ratio: 4 / 3;
+  object-fit: cover;
+  display: block;
+  border-radius: 10px;
+  border: 1px solid var(--lijn);
+  background: #f4f4f5;
+}
+
+.foto-upload {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 12px;
+  margin-top: 18px;
+  padding-top: 16px;
+  border-top: 1px solid var(--lijn);
+}
+
+.foto-upload .veld {
+  flex: 1 1 240px;
+}
+
+.foto-upload input[type='file'] {
+  width: 100%;
+  min-height: 44px;
+  padding: 9px 10px;
+  border: 1px solid var(--lijn-sterk);
+  border-radius: 10px;
+  background: #ffffff;
+  font-size: 0.86rem;
+  color: var(--ink-zacht);
+}
+
+.foto-fout {
+  margin-top: 12px;
+  margin-bottom: 0;
+}
+
+.foto-fout[hidden] {
+  display: none;
+}
+
 /* Team */
 .team-lijst {
   display: grid;

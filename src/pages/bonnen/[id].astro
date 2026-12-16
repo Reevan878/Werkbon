@@ -1,5 +1,6 @@
 ---
 import AppLayout from '../../layouts/AppLayout.astro';
+import type { WerkbonFoto } from '../../lib/fotos';
 import {
   datumTijd,
   foutmelding,
@@ -130,6 +131,7 @@ if (!bon) {
 }
 
 const overgangen: WerkbonOvergang[] = [];
+const fotos: WerkbonFoto[] = [];
 const namen = new Map<string, string>();
 if (bon) {
   const { data: overgangenData } = await Astro.locals.supabase
@@ -149,6 +151,14 @@ if (bon) {
     const { data: profielen } = await Astro.locals.supabase.from('profielen').select('id, naam').in('id', ids);
     for (const p of (profielen ?? []) as { id: string; naam: string }[]) namen.set(p.id, p.naam);
   }
+
+  const { data: fotosData } = await Astro.locals.supabase
+    .from('werkbon_fotos')
+    .select('*')
+    .eq('werkbon_id', bon.id)
+    .eq('bedrijf_id', actief.bedrijf_id)
+    .order('aangemaakt_op', { ascending: true });
+  if (fotosData) fotos.push(...(fotosData as WerkbonFoto[]));
 }
 
 const berichten: Record<string, string> = {
@@ -159,6 +169,8 @@ const berichten: Record<string, string> = {
   afgewezen: 'Werkbon afgewezen. De monteur kan de bon aanpassen en opnieuw inleveren.',
   gefactureerd: 'Werkbon gefactureerd.',
   teruggezet: 'Werkbon teruggezet naar concept. De monteur kan de bon weer aanpassen.',
+  'foto-toegevoegd': 'Foto toegevoegd.',
+  'foto-verwijderd': 'Foto verwijderd.',
 };
 const bericht = berichten[Astro.url.searchParams.get('bericht') ?? ''] ?? '';
 
@@ -228,6 +240,78 @@ const urenLabel = urenWeergave(bon?.uren);
               {bon.status !== 'concept' && bon.status !== 'afgewezen' && (
                 <p class="klein muted" style="margin-top: 12px;">Na inleveren zijn uren en materiaal vergrendeld.</p>
               )}
+            </section>
+
+            <section class="kaart" aria-label="Foto's">
+              <div class="kaart-kop">
+                <div>
+                  <h2>Foto's</h2>
+                  <p>Foto's van het werk, alleen zichtbaar voor het eigen bedrijf.</p>
+                </div>
+                <span class="badge badge-neutraal">
+                  {fotos.length} {fotos.length === 1 ? 'foto' : "foto's"}
+                </span>
+              </div>
+              <div class="kaart-inhoud">
+                {fotos.length === 0 ? (
+                  <p class="muted">Nog geen foto's toegevoegd.</p>
+                ) : (
+                  <div class="foto-grid">
+                    {fotos.map((foto, index) => (
+                      <figure class="foto-item">
+                        <a
+                          href={`/bonnen/${bon.id}/fotos/${foto.id}`}
+                          target="_blank"
+                          rel="noopener"
+                          aria-label={`Foto ${index + 1} vergroot openen`}
+                        >
+                          <img
+                            src={`/bonnen/${bon.id}/fotos/${foto.id}`}
+                            alt={`Foto ${index + 1} van ${bon.klant}`}
+                            loading="lazy"
+                          />
+                        </a>
+                        {magBewerken && (
+                          <form method="post" action={`/bonnen/${bon.id}/fotos/${foto.id}`}>
+                            <button type="submit" class="knop knop-gevaar knop-klein knop-vol">Verwijderen</button>
+                          </form>
+                        )}
+                      </figure>
+                    ))}
+                  </div>
+                )}
+
+                {magBewerken ? (
+                  <>
+                    <form
+                      method="post"
+                      action={`/bonnen/${bon.id}/fotos`}
+                      enctype="multipart/form-data"
+                      class="foto-upload"
+                      data-foto-upload
+                    >
+                      <div class="veld">
+                        <label for="foto">Foto toevoegen</label>
+                        <input
+                          id="foto"
+                          name="foto"
+                          type="file"
+                          accept="image/jpeg,image/png"
+                          capture="environment"
+                          required
+                        />
+                        <span class="veld-hint">JPG of PNG, maximaal 5 MB. Op de telefoon opent de camera.</span>
+                      </div>
+                      <button type="submit" class="knop knop-secundair">Foto uploaden</button>
+                    </form>
+                    <div class="melding melding-fout foto-fout" role="alert" data-foto-fout hidden></div>
+                  </>
+                ) : (
+                  fotos.length > 0 && (
+                    <p class="klein muted" style="margin-top: 12px;">Foto's zijn vergrendeld na inleveren.</p>
+                  )
+                )}
+              </div>
             </section>
 
             {bon.status === 'afgewezen' && (
@@ -439,4 +523,54 @@ const urenLabel = urenWeergave(bon?.uren);
       </>
     )
   }
+  <script is:inline>
+    (() => {
+      const form = document.querySelector('[data-foto-upload]');
+      const foutBox = document.querySelector('[data-foto-fout]');
+      if (!(form instanceof HTMLFormElement) || !(foutBox instanceof HTMLElement)) return;
+
+      const berichten = {
+        bestand_te_groot: 'De foto is groter dan 5 MB.',
+        ongeldig_bestandstype: 'Alleen JPG en PNG zijn toegestaan.',
+        bestand_ontbreekt: 'Kies een foto om te uploaden.',
+        niet_toegestaan: 'Je kunt geen foto aan deze bon toevoegen.',
+      };
+      const knop = form.querySelector('button[type="submit"]');
+
+      form.addEventListener('submit', async (event) => {
+        event.preventDefault();
+        foutBox.hidden = true;
+        if (knop instanceof HTMLButtonElement) knop.disabled = true;
+
+        try {
+          const response = await fetch(form.action, {
+            method: 'POST',
+            body: new FormData(form),
+            headers: { Accept: 'application/json' },
+            credentials: 'same-origin',
+          });
+
+          if (response.ok) {
+            window.location.assign(`${window.location.pathname}?bericht=foto-toegevoegd`);
+            return;
+          }
+
+          let code = 'upload_mislukt';
+          try {
+            const body = await response.json();
+            if (body && typeof body.fout === 'string') code = body.fout;
+          } catch {
+            // Geen JSON-body: gebruik de algemene melding.
+          }
+          foutBox.textContent = berichten[code] ?? 'De foto kon niet worden geüpload. Probeer het opnieuw.';
+          foutBox.hidden = false;
+        } catch {
+          foutBox.textContent = 'De foto kon niet worden geüpload. Probeer het opnieuw.';
+          foutBox.hidden = false;
+        } finally {
+          if (knop instanceof HTMLButtonElement) knop.disabled = false;
+        }
+      });
+    })();
+  </script>
 </AppLayout>

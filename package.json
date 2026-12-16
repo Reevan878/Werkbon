@@ -1,0 +1,29 @@
+{
+  "name": "werkbon",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "astro dev",
+    "build": "astro check && astro build",
+    "preview": "astro preview",
+    "check": "astro check",
+    "test:db": "supabase test db",
+    "test:e2e": "playwright test",
+    "test:negatief": "playwright test --config=playwright.negatief.config.ts",
+    "test": "npm run test:db && npm run test:e2e"
+  },
+  "dependencies": {
+    "@astrojs/node": "^9.5.5",
+    "@supabase/ssr": "^0.12.7",
+    "@supabase/supabase-js": "^2.120.1",
+    "astro": "^5.18.2"
+  },
+  "devDependencies": {
+    "@astrojs/check": "^0.9.6",
+    "@playwright/test": "^1.66.0",
+    "@types/node": "^26.6.12",
+    "supabase": "^3.6.0",
+    "typescript": "^5.9.3"
+  }
+}

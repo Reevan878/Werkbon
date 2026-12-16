@@ -1,0 +1,109 @@
+---
+import '../styles/global.css';
+
+let fout = '';
+let email = '';
+
+if (Astro.request.method === 'POST') {
+  const form = await Astro.request.formData();
+  email = String(form.get('email') ?? '').trim();
+  const wachtwoord = String(form.get('wachtwoord') ?? '');
+
+  if (!email || !wachtwoord) {
+    fout = 'Vul je e-mailadres en wachtwoord in.';
+  } else {
+    const { error } = await Astro.locals.supabase.auth.signInWithPassword({ email, password: wachtwoord });
+    if (error) {
+      const melding = error.message.toLowerCase();
+      fout =
+        melding.includes('rate') || melding.includes('too many')
+          ? 'Te veel inlogpogingen. Probeer het later opnieuw.'
+          : 'E-mailadres of wachtwoord is onjuist.';
+    } else {
+      return Astro.redirect('/bonnen', 303);
+    }
+  }
+}
+
+const demoAccounts = [
+  ['Monteur (bedrijf A)', 'monteur-a@werkbon.test'],
+  ['Planner (bedrijf A)', 'planner-a@werkbon.test'],
+  ['Eigenaar (bedrijf A)', 'eigenaar-a@werkbon.test'],
+  ['Monteur (bedrijf B)', 'monteur-b@werkbon.test'],
+  ['Planner (bedrijf B)', 'planner-b@werkbon.test'],
+  ['Eigenaar (bedrijf B)', 'eigenaar-b@werkbon.test'],
+  ['Twee bedrijven', 'twee@werkbon.test'],
+];
+---
+
+<!doctype html>
+<html lang="nl">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="light" />
+    <title>Inloggen · WerkBon</title>
+  </head>
+  <body>
+    <div class="login-pagina">
+      <section class="login-panel">
+        <a class="merk" href="/login" aria-label="WerkBon">
+          <span class="merk-teken" aria-hidden="true">W</span>
+          <span>
+            <span class="merk-naam">WerkBon</span>
+            <span class="merk-sub">Bonnen &amp; goedkeuring</span>
+          </span>
+        </a>
+
+        <div class="login-boodschap">
+          <p class="eyebrow">Voor monteurs, planners en eigenaren</p>
+          <h1>Werkbonnen die kloppen. Goedkeuring die klopt.</h1>
+          <p>
+            Monteurs vullen hun bon in en leveren die in. De planner keurt goed of wijst af.
+            Elk bedrijf ziet uitsluitend zijn eigen bonnen en medewerkers.
+          </p>
+        </div>
+
+        <div class="login-punten" aria-label="Kernpunten">
+          <span class="login-punt">Monteur: eigen bonnen invullen en inleveren</span>
+          <span class="login-punt">Planner: inleveringen beoordelen</span>
+          <span class="login-punt">Eigenaar: overzicht en ledenbeheer</span>
+        </div>
+      </section>
+
+      <section class="login-rechts" aria-label="Inloggen">
+        <div class="login-kaart">
+          <p class="eyebrow">Welkom terug</p>
+          <h2>Log in op WerkBon</h2>
+          <p class="kop-sub">Gebruik je zakelijke account om verder te gaan.</p>
+
+          {fout && <div class="melding melding-fout" role="alert">{fout}</div>}
+
+          <form method="post" class="form-grid">
+            <div class="veld">
+              <label for="email">E-mailadres</label>
+              <input id="email" name="email" type="email" autocomplete="username" required value={email} placeholder="naam@bedrijf.nl" />
+            </div>
+            <div class="veld">
+              <label for="wachtwoord">Wachtwoord</label>
+              <input id="wachtwoord" name="wachtwoord" type="password" autocomplete="current-password" required placeholder="Je wachtwoord" />
+            </div>
+            <button type="submit" class="knop knop-primair knop-vol">Inloggen</button>
+          </form>
+
+          <details class="demo-box">
+            <summary>Lokale demo-accounts</summary>
+            <p style="margin-top: 8px;">
+              Alle accounts gebruiken het wachtwoord <code>Werkbon!2026</code>.
+            </p>
+            <ul>
+              {demoAccounts.map(([rol, adres]) => (
+                <li>{rol}: <code>{adres}</code></li>
+              ))}
+            </ul>
+          </details>
+        </div>
+      </section>
+    </div>
+  </body>
+</html>

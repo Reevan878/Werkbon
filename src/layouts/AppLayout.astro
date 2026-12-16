@@ -1,0 +1,104 @@
+---
+import '../styles/global.css';
+import { ROL_LABEL } from '../lib/toegang';
+
+interface Props {
+  titel: string;
+  actief?: 'bonnen' | 'nieuw' | 'team';
+}
+
+const { titel, actief } = Astro.props;
+const { profiel, user, lidmaatschappen, actiefBedrijf } = Astro.locals;
+
+const naam = profiel?.naam || user?.email?.split('@')[0] || 'Gebruiker';
+const initialen = naam
+  .split(/\s+/)
+  .filter(Boolean)
+  .slice(0, 2)
+  .map((deel) => deel[0]?.toUpperCase() ?? '')
+  .join('');
+---
+
+<!doctype html>
+<html lang="nl">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="light" />
+    <title>{titel} · WerkBon</title>
+  </head>
+  <body>
+    <div class="app-shell">
+      <aside class="zijkant" aria-label="Zijbalk">
+        <a class="merk" href="/bonnen" aria-label="WerkBon, naar werkbonnen">
+          <span class="merk-teken" aria-hidden="true">W</span>
+          <span>
+            <span class="merk-naam">WerkBon</span>
+            <span class="merk-sub">Bonnen &amp; goedkeuring</span>
+          </span>
+        </a>
+
+        {
+          actiefBedrijf && (
+            <div class="bedrijf-kaart">
+              <label class="zij-label" for="bedrijf-wissel">Actief bedrijf</label>
+              {lidmaatschappen.length > 1 ? (
+                <form method="post" action="/wissel-bedrijf" class="form-grid">
+                  <select id="bedrijf-wissel" name="bedrijf_id" aria-label="Kies actief bedrijf">
+                    {lidmaatschappen.map((lid) => (
+                      <option value={lid.bedrijf_id} selected={lid.bedrijf_id === actiefBedrijf.bedrijf_id}>
+                        {lid.bedrijf_naam}
+                      </option>
+                    ))}
+                  </select>
+                  <button type="submit" class="knop">Wissel</button>
+                </form>
+              ) : (
+                <strong style="font-size: 0.9rem;">{actiefBedrijf.bedrijf_naam}</strong>
+              )}
+              <span class="klein" style="color:#a1a1aa;">Jouw rol: {ROL_LABEL[actiefBedrijf.rol]}</span>
+            </div>
+          )
+        }
+
+        {
+          actiefBedrijf && (
+            <nav class="zij-nav" aria-label="Hoofdnavigatie">
+              <a href="/bonnen" aria-current={actief === 'bonnen' ? 'page' : undefined}>
+                <span class="nav-stip" aria-hidden="true"></span>
+                Werkbonnen
+              </a>
+              <a href="/bonnen/nieuw" aria-current={actief === 'nieuw' ? 'page' : undefined}>
+                <span class="nav-stip" aria-hidden="true"></span>
+                Nieuwe bon
+              </a>
+              {actiefBedrijf.rol === 'eigenaar' && (
+                <a href="/team" aria-current={actief === 'team' ? 'page' : undefined}>
+                  <span class="nav-stip" aria-hidden="true"></span>
+                  Team
+                </a>
+              )}
+            </nav>
+          )
+        }
+
+        <div class="zij-onder">
+          <div class="gebruiker">
+            <span class="avatar" aria-hidden="true">{initialen || 'G'}</span>
+            <span class="gebruiker-info">
+              <span class="gebruiker-naam">{naam}</span>
+              <span class="gebruiker-rol" style="display:block;">{profiel?.email || user?.email || ''}</span>
+            </span>
+          </div>
+          <form method="post" action="/uitloggen">
+            <button type="submit" class="uitloggen">Uitloggen</button>
+          </form>
+        </div>
+      </aside>
+
+      <main class="inhoud">
+        <slot />
+      </main>
+    </div>
+  </body>
+</html>

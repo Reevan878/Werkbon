@@ -1,0 +1,96 @@
+export type Rol = 'monteur' | 'planner' | 'eigenaar';
+export type WerkbonStatus = 'concept' | 'ingediend' | 'goedgekeurd' | 'afgewezen';
+
+export interface Profiel {
+  id: string;
+  naam: string;
+  email: string;
+}
+
+export interface Lidmaatschap {
+  bedrijf_id: string;
+  bedrijf_naam: string;
+  rol: Rol;
+}
+
+export interface Werkbon {
+  id: string;
+  bedrijf_id: string;
+  klant: string;
+  omschrijving: string;
+  status: WerkbonStatus;
+  aangemaakt_door: string;
+  ingediend_door: string | null;
+  ingediend_op: string | null;
+  beoordeeld_door: string | null;
+  beoordeeld_op: string | null;
+  afwijzingsreden: string | null;
+  aangemaakt_op: string;
+  bijgewerkt_op: string;
+}
+
+export const ROL_LABEL: Record<Rol, string> = {
+  monteur: 'Monteur',
+  planner: 'Planner',
+  eigenaar: 'Eigenaar',
+};
+
+export const STATUS_LABEL: Record<WerkbonStatus, string> = {
+  concept: 'Concept',
+  ingediend: 'Ingediend',
+  goedgekeurd: 'Goedgekeurd',
+  afgewezen: 'Afgewezen',
+};
+
+export const STATUS_KLEUR: Record<WerkbonStatus, string> = {
+  concept: 'neutraal',
+  ingediend: 'blauw',
+  goedgekeurd: 'groen',
+  afgewezen: 'rood',
+};
+
+export const STATUS_VOLGORDE: WerkbonStatus[] = ['concept', 'ingediend', 'goedgekeurd', 'afgewezen'];
+
+export function isBeoordelaar(rol: Rol | undefined | null): boolean {
+  return rol === 'planner' || rol === 'eigenaar';
+}
+
+export function isEigenaar(rol: Rol | undefined | null): boolean {
+  return rol === 'eigenaar';
+}
+
+export function kanBewerken(bon: Werkbon, userId: string): boolean {
+  return bon.aangemaakt_door === userId && (bon.status === 'concept' || bon.status === 'afgewezen');
+}
+
+export function datumKort(iso: string | null): string {
+  if (!iso) return '—';
+  return new Intl.DateTimeFormat('nl-NL', { day: '2-digit', month: 'short', year: 'numeric' }).format(new Date(iso));
+}
+
+export function datumTijd(iso: string | null): string {
+  if (!iso) return '—';
+  return new Intl.DateTimeFormat('nl-NL', {
+    day: '2-digit',
+    month: 'short',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+  }).format(new Date(iso));
+}
+
+export function foutmelding(error: { message?: string; code?: string } | null): string {
+  const bericht = error?.message ?? '';
+  if (bericht.includes('niet_toegestaan')) return 'Je hebt geen toegang tot deze actie.';
+  if (bericht.includes('klant_verplicht')) return 'Vul een klant in.';
+  if (bericht.includes('klant_te_lang')) return 'De klantnaam mag maximaal 160 tekens bevatten.';
+  if (bericht.includes('omschrijving_te_lang')) return 'De omschrijving mag maximaal 4000 tekens bevatten.';
+  if (bericht.includes('reden_verplicht')) return 'Geef een reden op bij afwijzen.';
+  if (bericht.includes('reden_te_lang')) return 'De afwijzingsreden mag maximaal 1000 tekens bevatten.';
+  if (bericht.includes('laatste_eigenaar')) return 'Er moet altijd minimaal één actieve eigenaar blijven.';
+  if (bericht.includes('lid_niet_toegevoegd')) return 'Dit account kan niet worden toegevoegd. Controleer het e-mailadres.';
+  if (bericht.includes('ongeldige_status')) return 'Deze bon staat niet meer in een status waarin dat mag.';
+  if (bericht.includes('email_verplicht')) return 'Vul een e-mailadres in.';
+  if (bericht.includes('lid_niet_gevonden')) return 'Dit lid is niet gevonden.';
+  return 'De actie is niet gelukt. Probeer het opnieuw.';
+}

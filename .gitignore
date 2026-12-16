@@ -1,0 +1,10 @@
+node_modules/
+.codegraph/
+dist/
+.astro/
+.env
+.env.*
+!.env.example
+playwright-report/
+test-results/
+.DS_Store

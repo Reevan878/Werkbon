@@ -1,0 +1,167 @@
+---
+import AppLayout from '../layouts/AppLayout.astro';
+import {
+  datumKort,
+  STATUS_KLEUR,
+  STATUS_LABEL,
+  STATUS_VOLGORDE,
+  type Werkbon,
+  type WerkbonStatus,
+} from '../lib/toegang';
+
+const actief = Astro.locals.actiefBedrijf;
+
+let bonnen: Werkbon[] = [];
+let namen = new Map<string, string>();
+let fout = '';
+
+if (actief) {
+  const { data, error } = await Astro.locals.supabase
+    .from('werkbonnen')
+    .select('*')
+    .eq('bedrijf_id', actief.bedrijf_id)
+    .order('aangemaakt_op', { ascending: false })
+    .limit(1000);
+
+  if (error) {
+    fout = 'De werkbonnen konden niet worden geladen.';
+  } else {
+    bonnen = (data ?? []) as Werkbon[];
+    const ids = [...new Set(bonnen.flatMap((b) => [b.aangemaakt_door, b.beoordeeld_door].filter(Boolean) as string[]))];
+    if (ids.length > 0) {
+      const { data: profielen } = await Astro.locals.supabase.from('profielen').select('id, naam').in('id', ids);
+      namen = new Map(((profielen ?? []) as { id: string; naam: string }[]).map((p) => [p.id, p.naam]));
+    }
+  }
+}
+
+const statusParam = Astro.url.searchParams.get('status');
+const actiefFilter = STATUS_VOLGORDE.includes(statusParam as WerkbonStatus) ? (statusParam as WerkbonStatus) : null;
+const zichtbaar = actiefFilter ? bonnen.filter((b) => b.status === actiefFilter) : bonnen;
+
+const tellingen = {
+  totaal: bonnen.length,
+  concept: bonnen.filter((b) => b.status === 'concept').length,
+  ingediend: bonnen.filter((b) => b.status === 'ingediend').length,
+  goedgekeurd: bonnen.filter((b) => b.status === 'goedgekeurd').length,
+  afgewezen: bonnen.filter((b) => b.status === 'afgewezen').length,
+};
+
+const kop = actief
+  ? actief.rol === 'monteur'
+    ? 'Mijn werkbonnen'
+    : 'Alle werkbonnen'
+  : 'Werkbonnen';
+const sub = actief
+  ? actief.rol === 'monteur'
+    ? 'Je ziet hier alleen de bonnen die jij zelf hebt aangemaakt.'
+    : `Bekijk en beoordeel de bonnen van ${actief.bedrijf_naam}.`
+  : '';
+---
+
+<AppLayout titel="Werkbonnen" actief="bonnen">
+  <header class="pagina-kop">
+    <div>
+      <p class="eyebrow">{actief ? actief.bedrijf_naam : 'WerkBon'}</p>
+      <h1>{kop}</h1>
+      {sub && <p class="kop-sub">{sub}</p>}
+    </div>
+    {actief && <a class="knop knop-primair" href="/bonnen/nieuw">+ Nieuwe werkbon</a>}
+  </header>
+
+  {
+    !actief ? (
+      <div class="kaart">
+        <div class="leeg">
+          <strong>Nog geen bedrijf gekoppeld</strong>
+          Je account is nog niet aan een bedrijf gekoppeld. Vraag een eigenaar om je toe te voegen.
+        </div>
+      </div>
+    ) : (
+      <>
+        {fout && <div class="melding melding-fout" role="alert">{fout}</div>}
+
+        <section class="statistieken" aria-label="Samenvatting">
+          <div class="stat">
+            <div class="stat-label"><span class="stat-stip"></span>Totaal</div>
+            <div class="stat-waarde">{tellingen.totaal}</div>
+          </div>
+          <div class="stat">
+            <div class="stat-label"><span class="stat-stip"></span>Concept</div>
+            <div class="stat-waarde">{tellingen.concept}</div>
+          </div>
+          <div class="stat">
+            <div class="stat-label"><span class="stat-stip blauw"></span>Ingediend</div>
+            <div class="stat-waarde">{tellingen.ingediend}</div>
+          </div>
+          <div class="stat">
+            <div class="stat-label"><span class="stat-stip groen"></span>Goedgekeurd</div>
+            <div class="stat-waarde">{tellingen.goedgekeurd}</div>
+          </div>
+          <div class="stat">
+            <div class="stat-label"><span class="stat-stip rood"></span>Afgewezen</div>
+            <div class="stat-waarde">{tellingen.afgewezen}</div>
+          </div>
+        </section>
+
+        <nav class="filters" aria-label="Filter op status">
+          <a class="filter" href="/bonnen" aria-current={actiefFilter === null ? 'true' : undefined}>
+            Alle <span class="filter-teller">{tellingen.totaal}</span>
+          </a>
+          {STATUS_VOLGORDE.map((status) => (
+            <a
+              class="filter"
+              href={`/bonnen?status=${status}`}
+              aria-current={actiefFilter === status ? 'true' : undefined}
+            >
+              {STATUS_LABEL[status]} <span class="filter-teller">{tellingen[status]}</span>
+            </a>
+          ))}
+        </nav>
+
+        <section class="kaart" aria-label="Werkbonnen">
+          {zichtbaar.length === 0 ? (
+            <div class="leeg">
+              <strong>Geen bonnen gevonden</strong>
+              {actiefFilter ? 'Er zijn geen bonnen met deze status.' : 'Maak je eerste werkbon aan om te beginnen.'}
+            </div>
+          ) : (
+            <div class="tabel-wrap">
+              <table class="tabel">
+                <thead>
+                  <tr>
+                    <th>Klant</th>
+                    <th>Status</th>
+                    <th>Monteur</th>
+                    <th>Aangemaakt</th>
+                    <th><span class="sr-only">Openen</span></th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {zichtbaar.map((bon) => (
+                    <tr>
+                      <td>
+                        <a class="klant-cel" href={`/bonnen/${bon.id}`}>{bon.klant}</a>
+                        <span class="cel-sub">{bon.omschrijving || 'Geen omschrijving'}</span>
+                      </td>
+                      <td>
+                        <span class={`badge badge-${STATUS_KLEUR[bon.status]}`}>{STATUS_LABEL[bon.status]}</span>
+                      </td>
+                      <td>{namen.get(bon.aangemaakt_door) ?? 'Onbekend'}</td>
+                      <td class="mono">{datumKort(bon.aangemaakt_op)}</td>
+                      <td>
+                        <a class="knop knop-secundair knop-klein" href={`/bonnen/${bon.id}`}>
+                          Bekijk <span aria-hidden="true">→</span>
+                        </a>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </section>
+      </>
+    )
+  }
+</AppLayout>

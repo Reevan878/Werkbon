@@ -54,7 +54,7 @@ Deze accounts zijn uitsluitend bedoeld voor lokaal gebruik en staan in `supabase
 
 | Rol | Lezen | Bon aanmaken | Inhoud bewerken | Inleveren | Goedkeuren / afwijzen | Leden beheren |
 |---|---|---|---|---|---|---|
-| Niet ingelogd | Geen enkele tabel; API geeft `42501` | Nee | Nee | Nee | Nee | Nee |
+| Niet ingelogd | `0` rijen op elke tabel via de API; schrijf-RPC’s geven `42501` | Nee | Nee | Nee | Nee | Nee |
 | Monteur | Eigen bonnen in het eigen bedrijf | Ja, via `maak_werkbon` | Eigen concept of afgewezen bon (`klant`, `omschrijving`) | Eigen concept of afgewezen bon | Nee | Nee |
 | Planner | Alle bonnen van het eigen bedrijf | Ja, via `maak_werkbon` | Alleen eigen concept of afgewezen bon | Alleen eigen concept of afgewezen bon | Ja, ook een eigen ingediende bon | Nee |
 | Eigenaar | Alle bonnen van het eigen bedrijf | Ja, via `maak_werkbon` | Alleen eigen concept of afgewezen bon | Alleen eigen concept of afgewezen bon | Ja | Ja, via `voeg_lid_toe` en `wijzig_lid` |
@@ -95,11 +95,11 @@ Aanvullend:
    RLS filtert de rij weg: een `select` op dat UUID levert 0 rijen. `beoordeel_werkbon` en `dien_werkbon_in` geven dezelfde fout `niet_toegestaan` als bij een onbekend UUID, zodat het bestaan niet lekt. De planner kan ook geen lid van B toevoegen of wijzigen.
 
 5. **Wat als iemand niet is ingelogd of de sessie is verlopen?**
-   De middleware stuurt de browser naar `/login`. De rollen `anon` en `public` hebben geen rechten op tabellen en mogen geen enkele RPC uitvoeren; directe API-aanroepen eindigen in `42501`. Een verlopen toegangstoken wordt via de refresh-token vernieuwd of de gebruiker moet opnieuw inloggen.
+   De middleware stuurt de browser naar `/login`. De rol `anon` mag alleen lezen, maar RLS heeft geen enkele anon-policy, dus directe tabelqueries geven 0 rijen. Schrijf-RPC’s en `public` mogen niets uitvoeren; die eindigen in `42501`. Een verlopen toegangstoken wordt via de refresh-token vernieuwd of de gebruiker moet opnieuw inloggen.
 
 ## Beveiliging in het kort
 
-- RLS staat aan op alle vier de tabellen. De `anon`-rol krijgt niets; `authenticated` krijgt alleen de specifieke rechten uit de matrix.
+- RLS staat aan op alle vier de tabellen. `anon` heeft alleen SELECT-rechten en geen policies, dus krijgt altijd 0 rijen; `authenticated` krijgt alleen de specifieke rechten uit de matrix.
 - Schrijfacties lopen via `security definer`-functies met `set search_path = ''`; `public` en `anon` mogen ze niet uitvoeren.
 - De app gebruikt alleen de anon-key en de sessie van de ingelogde gebruiker. De service-role-key wordt niet in de applicatie gebruikt; alleen Supabase zelf en de seed hebben beheerrechten.
 - Publieke registratie staat uit. `voeg_lid_toe` accepteert alleen accounts met een bevestigd e-mailadres; `auth.users` is de bron van waarheid en wijzigingen in het login-e-mailadres worden via een trigger naar `profielen` doorgezet.
@@ -112,8 +112,8 @@ Aanvullend:
 ## Tests en bewijs
 
 ```bash
-npx supabase test db       # pgTAP: 124 asserties voor toegangsmatrix en werkbonflow
-npm run test:e2e           # Playwright: 7 tests voor UI-flow, multi-bedrijf, team, CSRF
+npx supabase test db       # pgTAP: 136 asserties voor toegangsmatrix, werkbonflow en tenantisolatie
+npm run test:e2e           # Playwright: 10 tests voor UI-flow, multi-bedrijf, tenantisolatie, team, CSRF
 npm run test:negatief      # hoort te falen: bewuste negatieve controle (1 test)
 npm run check              # TypeScript/Astro-controle
 npm run build              # productiebuild

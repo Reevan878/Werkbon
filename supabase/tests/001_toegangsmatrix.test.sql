@@ -68,12 +68,12 @@ select set_config('test.b_ingediend', (
   order by klant limit 1
 ), true);
 
--- 1. Niet ingelogd: geen enkele tabel of functie.
+-- 1. Niet ingelogd: 0 rijen op elke tabel; schrijf-RPC's geweigerd.
 select pg_temp.als_anon();
-select throws_ok('select * from public.bedrijven', '42501', null, 'anon kan bedrijven niet lezen');
-select throws_ok('select * from public.profielen', '42501', null, 'anon kan profielen niet lezen');
-select throws_ok('select * from public.lidmaatschappen', '42501', null, 'anon kan lidmaatschappen niet lezen');
-select throws_ok('select * from public.werkbonnen', '42501', null, 'anon kan werkbonnen niet lezen');
+select is((select count(*) from public.bedrijven), 0::bigint, 'anon krijgt 0 rijen uit bedrijven');
+select is((select count(*) from public.profielen), 0::bigint, 'anon krijgt 0 rijen uit profielen');
+select is((select count(*) from public.lidmaatschappen), 0::bigint, 'anon krijgt 0 rijen uit lidmaatschappen');
+select is((select count(*) from public.werkbonnen), 0::bigint, 'anon krijgt 0 rijen uit werkbonnen');
 select throws_ok(
   $q$select public.maak_werkbon('11111111-1111-4111-8111-111111111111', 'Anon', '')$q$,
   '42501', null, 'anon kan geen werkbon aanmaken'

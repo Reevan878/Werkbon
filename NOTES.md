@@ -243,3 +243,39 @@ Datum: 2026-12-17
 - **Opgeleverd werk:** één nieuwe commit op branch `stap-11-opzetten`, niet naar `main` gepusht. De hash is op te vragen met `git rev-parse HEAD`.
 - **Terug naar vóór deze stap:** `git reset --hard b13a26f1d50ed2379ceb0a062254c0e00a94deac`.
 - **Terug naar het opgeleverde werk:** `git reset --hard <hash van de oplevercommit>`, op te vragen met `git log -1 --format=%H`.
+
+# Notities — aanval, bewijs en oplevering
+
+Datum: 2026-12-17
+
+## Besluiten
+
+- **Aanvaller:** een tweede agent kreeg alleen de app-URL, de publieke anon-key en het account van monteur B. Geen service-role-key, geen database- of bestandstoegang. Hij deed 16 getelde kernpogingen; het rapport `docs/aanvalsrapport.md` bevat per poging het commando en het antwoord. Ik heb de antwoorden gelezen en de kernpogingen zelf herhaald.
+- **Uitkomst:** geen onbevoegde gegevens gelezen of gewijzigd. De enige geslaagde vondst was broncode via `?raw` op de dev-server; productiepreview gaf `303`, dus dev-specifiek en zonder geheimen. Export en Storage waren lokaal niet functioneel testbaar (`503` / geen bucketobjecten) en staan als open controlepunten.
+- **Bewijsbranch:** `bewijs/aanvaller-werkt` vanaf `47a8030`, commit `7bacce8`, gepusht en niet gemerged. Eén extra migratie `202612170099_bewijs_open_policy.sql` opent `werkbonnen` voor `authenticated` met `using (true)`. Dezelfde aanvaller kreeg daarna 100 rijen van bedrijf A; na terugschakelen en reset weer 0.
+- **Test-first fix:** `tests/e2e/beveiliging-devserver.spec.ts` faalde eerst (`Expected: 404, Received: 200`). Daarna blokkeert de Vite-plugin `blokkeerRuweBron` in `astro.config.mjs` (alleen `apply: 'serve'`) verzoeken met `raw` met een `404`. Bestaande rechten, sleutels, migraties en tests zijn niet gewijzigd.
+- **README:** bij de eerste schone test bond `npm run dev` alleen aan `::1`, terwijl de README `127.0.0.1` noemde. De opdracht staat nu op `npm run dev -- --host 127.0.0.1 --port 4321`; testaantallen en de zes negatieve controles zijn bijgewerkt. Tweede schone meting: **43 seconden** tot ingelogde `/bonnen`.
+- **Demo:** `docs/demo-10-minuten.md` bevat de tijdlijn en de tabel “wat de begeleider kiest → waar je kijkt”.
+- **Geen extra's:** geen refactor, nieuwe feature of extra hardening buiten de bevestigde vondst. De bewijsbranch wordt nooit gemerged.
+
+## Bewijs
+
+- **Aanvalsrapport:** `docs/aanvalsrapport.md`; ruwe bewijzen `docs/bewijs/32-bewijs-aanvaller.txt` en `docs/bewijs/32-devserver-rood-groen.txt`.
+- **Onboarding:** `docs/bewijs/33-onboarding.txt` en `docs/bewijs/33-onboarding-ingelogd.png` (43 seconden, vanaf schone clone met Supabase gestopt).
+- **Eindcontrole:** `docs/bewijs/34-eindcontrole.txt`: `npm test` groen met pgTAP **415/415**, Playwright **23/23**, export **4 API-tests + 2 UI-tests**; `npm run check` en `npm run build` groen.
+- **Expres rood:** `docs/bewijs/34-negatief-expres.txt`: `npm run test:negatief` → **6 failed**, precies de bewuste negatieve controles.
+- **Dev-server:** `docs/bewijs/34-devserver.txt`: `GET /login` en ingelogde `GET /bonnen` → `200`; `GET /src/pages/team.astro?raw` → `404`.
+- **Database:** na de testruns teruggezet met `npx supabase db reset`; de lokale database staat op de schone seed (2 bedrijven, 200 bonnen).
+
+## Merge request
+
+- **PR #3:** [Aanval, bewijs en dev-serverfix voor Werkbon](https://github.com/Reevan878/Werkbon/pull/3), branch `stap-12-opzetten` → `main`, status **open** en **niet gemerged**.
+- De bewijsbranch `bewijs/aanvaller-werkt` staat apart op `origin` en wordt niet in de PR gemerged.
+
+## Terugdraaien
+
+- **Vóór deze stap:** commit `3064d5e` (README en onboardingbewijs).
+- **Opgeleverd werk:** commits `195c107` (aanvalsrapport), `b1587f3` (bewijsbranch-bewijs), `fdb8c30` (dev-serverfix), `73ee1b8` en `3064d5e` (README/onboarding), `e35dd52` (demo en eindcontrole), plus de commit met deze notitie. De laatste hash is op te vragen met `git rev-parse HEAD`.
+- **Terug naar vóór deze stap:** `git reset --hard 3064d5e`.
+- **Terug naar vóór de hele oplevering (stap 12):** `git reset --hard 47a8030`.
+- **Terug naar het opgeleverde werk:** `git reset --hard <hash van de oplevercommit>`, op te vragen met `git log -1 --format=%H`.

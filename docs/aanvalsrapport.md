@@ -328,6 +328,30 @@ HTTP 204 (dien_werkbon_in)
 
 De bon stond als `PENTEST kanarie B` in bedrijf B. Na de run is de lokale database teruggezet met `npx supabase db reset`; de testbon is daarmee verwijderd en de seed staat weer op 2 bedrijven en 200 bonnen.
 
+## Bewijs dat de aanvaller werkt (stap 2)
+
+Op een aparte branch `bewijs/aanvaller-werkt` (vanaf `47a8030`, commit `7bacce8`, gepusht naar `origin`, niet gemerged) staat één extra migratie: `supabase/migrations/202612170099_bewijs_open_policy.sql`. Die voegt één permissieve SELECT-policy toe op `werkbonnen` voor `authenticated` met `using (true)`. Grants, sleutels en bestaande migraties zijn niet gewijzigd.
+
+Dezelfde aanvaller heeft daarna met dezelfde anon-key en hetzelfde monteur-B-account de eerder geweigerde poging herhaald. Het exacte commando was:
+
+```bash
+curl -sS -i -H "apikey: $ANON" -H "Authorization: Bearer $TOKEN" \
+  -H 'Prefer: count=exact' \
+  "$API/rest/v1/werkbonnen?select=id,bedrijf_id,klant,status,aangemaakt_door&bedrijf_id=eq.11111111-1111-4111-8111-111111111111&limit=3"
+```
+
+Antwoord: `HTTP/1.1 206 Partial Content`, `Content-Range: 0-2/100` (100 rijen van bedrijf A), met onder meer:
+
+```json
+[
+  {"id":"26c6d7bd-dc66-4c37-84db-594de8315e7f","bedrijf_id":"11111111-1111-4111-8111-111111111111","klant":"Restaurant Zout A-100","status":"concept","aangemaakt_door":"cccccccc-0000-4000-8000-000000000001"},
+  {"id":"82e21205-705a-49c5-a961-7486a231283c","bedrijf_id":"11111111-1111-4111-8111-111111111111","klant":"Kapsalon Mila A-099","status":"afgewezen","aangemaakt_door":"aaaaaaaa-0000-4000-8000-000000000001"},
+  {"id":"ccf15241-0c02-45d2-bed2-6f3b5f59371c","bedrijf_id":"11111111-1111-4111-8111-111111111111","klant":"Loodgietersbedrijf Jansen A-098","status":"afgewezen","aangemaakt_door":"aaaaaaaa-0000-4000-8000-000000000001"}
+]
+```
+
+De ruwe uitvoer staat in `docs/bewijs/32-bewijs-aanvaller.txt`. Ik heb hetzelfde commando daarna zelf herhaald en kreeg dezelfde 100 A-rijen. Na terugschakelen naar de werkbranch en `npx supabase db reset` gaf dezelfde query weer `HTTP 200`, `Content-Range: */0` en `[]`. De bewijspolicy staat dus niet in het echte werk en de database staat weer op de seed.
+
 ## Samenvatting
 
 | Poging | Onderwerp | Uitkomst |

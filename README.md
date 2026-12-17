@@ -33,7 +33,7 @@ Neem `ANON_KEY` over als `PUBLIC_SUPABASE_ANON_KEY` in `.env`. `PUBLIC_SUPABASE_
 
 ```bash
 npx supabase db reset   # migraties + seed: 2 bedrijven, 200 werkbonnen, 7 demo-accounts
-npm run dev             # http://127.0.0.1:4321
+npm run dev -- --host 127.0.0.1 --port 4321   # http://127.0.0.1:4321
 ```
 
 Voor de wekelijkse export start je in een tweede terminal de Edge Function. Die krijgt de service-role-key automatisch als functiesecret en gebruikt hem nergens anders:
@@ -174,17 +174,19 @@ Een actieve eigenaar ziet op `/bonnen` één knop: **Goedgekeurde bonnen van dez
 ## Tests en bewijs
 
 ```bash
-npx supabase test db       # pgTAP: 351 asserties voor toegangsmatrix, werkbonflow, tenantisolatie, rechtenmatrix, statusovergangen, foto's, tellingen en weekexport
-npm run test:e2e           # Playwright: 17 tests voor UI-flow, statusflow, multi-bedrijf, tenantisolatie, team, CSRF en foto's
+npx supabase test db       # pgTAP: 415 asserties voor toegangsmatrix, werkbonflow, tenantisolatie, rechtenmatrix, statusovergangen, foto's, tellingen, weekexport, offline en conflict
+npm run test:e2e           # Playwright: 23 tests voor UI-flow, statusflow, multi-bedrijf, tenantisolatie, team, CSRF, foto's, offline, conflict en dev-serverbeveiliging
 npm run test:export        # weekexport: 4 HTTP-tests + 2 Playwright-UI-tests; start de Edge Function zelf
-npm run test:negatief      # hoort te falen: bewuste negatieve controles (4 tests)
+npm run test:negatief      # hoort te falen: bewuste negatieve controles
 npm run check              # TypeScript/Astro-controle
 npm run build              # productiebuild
 ```
 
 `npm test` draait achter elkaar `test:db`, `test:e2e` en `test:export`.
 
-De negatieve controles in `tests/negatief/` laten zien dat de database en Storage ongeoorloofde acties echt weigeren. `negatieve-controle.spec.ts` laat een monteur via de API zijn eigen ingediende bon goedkeuren; `statusovergang-negatief.spec.ts` laat een planner via de API een concept direct factureren; `foto-toegang-negatief.spec.ts` laat planner B de foto van monteur A via het exacte Storage-pad downloaden; `export-week-negatief.spec.ts` laat een planner de service-role-only export-RPC rechtstreeks aanroepen. De database en Storage weigeren alle vier de acties; daarom falen precies deze vier tests bewust. Ze staan in een aparte Playwright-configuratie, worden nooit overgeslagen en horen niet in de groene suite. De normale suites draaien alleen `tests/e2e` en `tests/export`.
+Het aanvalsrapport staat in [docs/aanvalsrapport.md](docs/aanvalsrapport.md). De nieuwe test `tests/e2e/beveiliging-devserver.spec.ts` controleert dat de dev-server geen ruwe broncode via `?raw` geeft; de rode en groene run staan in [docs/bewijs/32-devserver-rood-groen.txt](docs/bewijs/32-devserver-rood-groen.txt).
+
+De negatieve controles in `tests/negatief/` laten zien dat de database en Storage ongeoorloofde acties echt weigeren. Zes tests falen daarom bewust: `negatieve-controle.spec.ts` (monteur keurt eigen bon goed via de API), `statusovergang-negatief.spec.ts` (planner factureert een concept direct), `foto-toegang-negatief.spec.ts` (planner B opent de foto van monteur A via het exacte Storage-pad), `export-week-negatief.spec.ts` (planner roept de service-role-only export-RPC aan), `conflict-negatief.spec.ts` (een oude app overschrijft een ingediende bon) en `offline-dubbel-negatief.spec.ts` (twee keer versturen geeft geen tweede bon). De normale suites draaien alleen `tests/e2e` en `tests/export`; de negatieve tests staan in een aparte Playwright-configuratie en worden nooit overgeslagen.
 
 Let op: E2E- en negatieve tests laten testdata achter. Draai daarom vóór een schone pgTAP-run eerst `npx supabase db reset`.
 

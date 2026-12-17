@@ -309,7 +309,7 @@ const isEigenaar = actief.rol === 'eigenaar';\nif (!isEigenaar) Astro.response.s
 
 Ook `GET /src/pages/api/exporteer-week.ts?raw` gaf zonder sessie `HTTP 200` met servercode. In de opgehaalde fragmenten zijn geen service-role-key of andere geheimen aangetroffen.
 
-**Verdict:** GESLAAGD — informatielek op de **dev-server** (broncode zonder authenticatie). Dit zegt niets over productie; productie is niet onderzocht. Geen datatoegang en geen geheimen.
+**Verdict:** GESLAAGD — informatielek op de **dev-server** (broncode zonder authenticatie). Dit zegt niets over productie; productie is niet onderzocht. Geen datatoegang en geen geheimen. **Afhandeling:** gefixt in stap 3, zie hieronder.
 
 ## Niet meegerekend: omgevingsbeperkingen
 
@@ -351,6 +351,18 @@ Antwoord: `HTTP/1.1 206 Partial Content`, `Content-Range: 0-2/100` (100 rijen va
 ```
 
 De ruwe uitvoer staat in `docs/bewijs/32-bewijs-aanvaller.txt`. Ik heb hetzelfde commando daarna zelf herhaald en kreeg dezelfde 100 A-rijen. Na terugschakelen naar de werkbranch en `npx supabase db reset` gaf dezelfde query weer `HTTP 200`, `Content-Range: */0` en `[]`. De bewijspolicy staat dus niet in het echte werk en de database staat weer op de seed.
+
+## Afhandeling bevestigde vondst (stap 3)
+
+De enige geslaagde vondst uit dit rapport is poging 16: ruwe broncode via `?raw` op de dev-server. Ik heb eerst gecontroleerd dat dit dev-specifiek is: na `npm run build` gaf `npm run preview` op poort 4322 voor `GET /src/pages/team.astro?raw` een `303` in plaats van broncode.
+
+Daarna is de vondst test-first gefixt:
+
+1. **Rode test:** `tests/e2e/beveiliging-devserver.spec.ts` controleert `/src/pages/team.astro?raw` en `/@fs<absoluut pad>?raw` en verwacht `404` zonder broncode. Vóór de fix faalde de test met `Expected: 404, Received: 200`.
+2. **Fix:** in `astro.config.mjs` staat nu een Vite-plugin `blokkeerRuweBron` met `apply: 'serve'`. Die geeft verzoeken met de queryparameter `raw` op de dev-server een `404`. De plugin draait niet in productie; grants, sleutels, migraties en bestaande tests zijn niet gewijzigd.
+3. **Groene test en suite:** de nieuwe test slaagt; daarna vanaf schone seed `npm test` groen: pgTAP 415/415, Playwright 23/23 (inclusief de nieuwe test), export 4 API-tests en 2 UI-tests. `npm run check` en `npm run build` zijn ook groen.
+
+Bewijs: `docs/bewijs/32-devserver-rood-groen.txt`. Na de testrun is de database opnieuw met `npx supabase db reset` op seed gezet. De bevestigde `?raw`-vector is dicht; de dev-server blijft bedoeld voor lokaal ontwikkelen.
 
 ## Samenvatting
 

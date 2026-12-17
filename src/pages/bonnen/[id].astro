@@ -25,6 +25,7 @@ let bewaardeOmschrijving: string | null = null;
 let bewaardeUren: string | null = null;
 let bewaardeMateriaal: string | null = null;
 let bewaardeRedenTerug = '';
+let conflict = false;
 
 if (Astro.request.method === 'POST') {
   const form = await Astro.request.formData();
@@ -35,6 +36,10 @@ if (Astro.request.method === 'POST') {
     const omschrijving = String(form.get('omschrijving') ?? '');
     const urenTekst = String(form.get('uren') ?? '').trim().replace(',', '.');
     const materiaal = String(form.get('materiaal') ?? '');
+    const versieTekst = String(form.get('versie') ?? '').trim();
+    const basisVersie = Number(versieTekst);
+    const basisVersieGeldig =
+      /^\d+$/.test(versieTekst) && Number.isSafeInteger(basisVersie) && basisVersie >= 1;
     const uren = Number(urenTekst);
     const urenGeldig =
       urenTekst !== '' &&
@@ -47,23 +52,30 @@ if (Astro.request.method === 'POST') {
     bewaardeUren = urenTekst;
     bewaardeMateriaal = materiaal;
 
-    if (!klant) {
+    if (!basisVersieGeldig) {
+      conflict = true;
+      actieFout = foutmelding({ message: 'conflict' });
+    } else if (!klant) {
       actieFout = 'Vul een klant in.';
     } else if (!urenGeldig) {
       actieFout = 'Vul geldige uren in (0 tot en met 999,99, maximaal twee decimalen).';
     } else if (materiaal.length > 4000) {
       actieFout = 'Materiaal mag maximaal 4000 tekens bevatten.';
     } else {
-      const { data, error } = await Astro.locals.supabase
-        .from('werkbonnen')
-        .update({ klant, omschrijving, uren, materiaal })
-        .eq('id', id)
-        .eq('bedrijf_id', actief.bedrijf_id)
-        .select('id')
-        .maybeSingle();
+      const { data, error } = await Astro.locals.supabase.rpc('bewaar_werkbon', {
+        p_id: id,
+        p_versie: basisVersie,
+        p_klant: klant,
+        p_omschrijving: omschrijving,
+        p_uren: uren,
+        p_materiaal: materiaal,
+      });
 
-      if (error || !data) {
-        actieFout = error ? foutmelding(error) : 'Je kunt deze bon niet meer aanpassen.';
+      if (error) {
+        conflict = error.message?.includes('conflict') ?? false;
+        actieFout = foutmelding(error);
+      } else if (typeof data !== 'number') {
+        actieFout = 'Je wijzigingen zijn niet opgeslagen. Probeer het opnieuw.';
       } else {
         return Astro.redirect(`/bonnen/${id}?bericht=opgeslagen`, 303);
       }
@@ -214,6 +226,40 @@ const urenLabel = urenWeergave(bon?.uren);
         {bericht && <div class="melding melding-ok" role="status">{bericht}</div>}
         {actieFout && <div class="melding melding-fout" role="alert">{actieFout}</div>}
 
+        {conflict && bon && (
+          <section class="kaart" aria-label="Niet opgeslagen wijzigingen">
+            <div class="kaart-kop">
+              <div>
+                <h2>Niet opgeslagen wijzigingen</h2>
+                <p>Deze invoer staat niet op de server. Herlaad de bon en voer je wijziging opnieuw in.</p>
+              </div>
+            </div>
+            <div class="kaart-inhoud">
+              <dl class="meta-lijst">
+                <div class="meta-rij">
+                  <dt>Klant</dt>
+                  <dd>{bewaardeKlant || '—'}</dd>
+                </div>
+                <div class="meta-rij">
+                  <dt>Omschrijving</dt>
+                  <dd style="white-space: pre-wrap; text-align: left; font-weight: 500;">{bewaardeOmschrijving || '—'}</dd>
+                </div>
+                <div class="meta-rij">
+                  <dt>Uren</dt>
+                  <dd class="mono">{bewaardeUren || '—'}</dd>
+                </div>
+                <div class="meta-rij">
+                  <dt>Materiaal</dt>
+                  <dd style="white-space: pre-wrap; text-align: left; font-weight: 500;">{bewaardeMateriaal || '—'}</dd>
+                </div>
+              </dl>
+              <div class="form-acties">
+                <a class="knop knop-secundair" href={`/bonnen/${bon.id}`}>Herlaad de bon</a>
+              </div>
+            </div>
+          </section>
+        )}
+
         <div class="detail-grid">
           <div class="detail-hoofd">
             <section class="kaart kaart-inhoud">
@@ -327,7 +373,7 @@ const urenLabel = urenWeergave(bon?.uren);
               </div>
             )}
 
-            {magBewerken && (
+            {magBewerken && !conflict && (
               <section class="kaart">
                 <div class="kaart-kop">
                   <div>
@@ -338,6 +384,7 @@ const urenLabel = urenWeergave(bon?.uren);
                 <div class="kaart-inhoud">
                   <form method="post" class="form-grid">
                     <input type="hidden" name="actie" value="opslaan" />
+                    <input type="hidden" name="versie" value={bon.versie} />
                     <div class="veld">
                       <label for="klant">Klant</label>
                       <input id="klant" name="klant" type="text" required maxlength="160" value={klantWaarde} />

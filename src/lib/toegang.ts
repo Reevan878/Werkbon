@@ -27,6 +27,7 @@ export interface Werkbon {
   afwijzingsreden: string | null;
   uren: number;
   materiaal: string;
+  versie: number;
   aangemaakt_op: string;
   bijgewerkt_op: string;
 }
@@ -110,7 +111,12 @@ export function datumTijd(iso: string | null): string {
 export function foutmelding(error: { message?: string; code?: string } | null): string {
   const bericht = error?.message ?? '';
   if (bericht.includes('niet_toegestaan')) return 'Je hebt geen toegang tot deze actie.';
+  if (bericht.includes('conflict')) {
+    return 'Deze bon is intussen gewijzigd of ingediend. Je wijziging is niet opgeslagen. Herlaad de bon en voer je wijziging opnieuw in.';
+  }
   if (bericht.includes('klant_verplicht')) return 'Vul een klant in.';
+  if (bericht.includes('uren_ongeldig')) return 'Vul geldige uren in (0 tot en met 999,99, maximaal twee decimalen).';
+  if (bericht.includes('materiaal_te_lang')) return 'Materiaal mag maximaal 4000 tekens bevatten.';
   if (bericht.includes('klant_te_lang')) return 'De klantnaam mag maximaal 160 tekens bevatten.';
   if (bericht.includes('omschrijving_te_lang')) return 'De omschrijving mag maximaal 4000 tekens bevatten.';
   if (bericht.includes('reden_verplicht')) return 'Geef een reden op.';

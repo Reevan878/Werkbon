@@ -214,3 +214,32 @@ Datum: 2026-12-17
 - **Vóór deze stap:** commit `7c8db26`.
 - **Opgeleverd werk:** één nieuwe commit op branch `stap-10-opzetten`, niet naar `main` gepusht. De hash is op te vragen met `git rev-parse HEAD`.
 - **Terug naar vóór deze stap:** `git reset --hard 7c8db26`.
+
+# Notities — conflictregel bij opslaan
+
+Datum: 2026-12-17
+
+## Besluiten
+
+- **Regel vóór het bouwen vastgelegd:** `docs/conflicten.md` beschrijft in gewone taal dat de app de basisversie meestuurt en dat de server alleen opslaat als de gebruiker de auteur is, de bon nog `concept` of `afgewezen` is en de versie nog klopt. Bij een conflict wint de server en krijgt de gebruiker een melding. De regel is goedgekeurd voordat de database en app werden aangepast.
+- **Versie op de bon:** de nieuwe migratie voegt `werkbonnen.versie` toe (start op 1). Een trigger verhoogt de versie bij iedere wijziging op de bon, ook bij statuswijzigingen via de bestaande RPC's. Daardoor maakt elke serverwijziging een oude appversie ongeldig.
+- **Beveiligde opslag:** de nieuwe `security definer`-RPC `bewaar_werkbon(p_id, p_versie, p_klant, p_omschrijving, p_uren, p_materiaal)` vergrendelt de bon, controleert auteur, actieve rol, status en basisversie en werkt daarna alleen klant, omschrijving, uren en materiaal bij. Bij een conflict of een ingediende/goedgekeurde/gefactureerde bon volgt `conflict` (SQLSTATE `P0001`) zonder wijziging van de bon, status of het overgangslog. De RPC is alleen uitvoerbaar door `authenticated`; `anon` niet.
+- **Bestaande rechten en gedrag:** bestaande status-RPC's, het overgangslog, RLS-policies, grants, sleutels, migraties, seed en bestaande tests zijn niet gewijzigd. De bestaande directe update blijft bestaan voor de oude tests en bestaande functionaliteit, maar de app gebruikt die route niet meer. Een handmatige database-aanroep buiten de app valt daardoor buiten de versiecontrole; op een ingediende bon blijft ook die route door RLS geblokkeerd.
+- **App:** `bonnen/[id].astro` stuurt de verborgen `versie` mee en roept `bewaar_werkbon` aan. Bij een conflict toont de pagina een melding, blijft de serverstand zichtbaar, worden de niet-opgeslagen velden apart getoond en verdwijnt de bewerkvorm tot de bon opnieuw geladen is. Zo kan dezelfde oude invoer niet nog eens worden opgeslagen.
+- **Geen extra's:** geen volledige offline bewerkingswachtrij voor bestaande bonnen, geen betaalmethode om een conflict te negeren en geen wijziging van de statusregels. De planner wordt niet geblokkeerd als de monteur offline is; het conflict wordt bij opslaan ontdekt.
+
+## Bewijs
+
+- **pgTAP:** na `npx supabase db reset` en `npx supabase test db` → 10 bestanden, **415 tests**, `Result: PASS`. Nieuw is `supabase/tests/010_werkbon_conflict.test.sql` met 46 asserties: afscherming, auteur en rol, juiste basisversie, oude versie, statuswijzigingen, ingediend/goedgekeurd/gefactureerd vergrendeld, ongewijzigde status en historie bij conflict, ongeldige invoer en versienummer.
+- **Playwright E2E:** `npx playwright test` → **22 passed, 0 failed**. Nieuw is `tests/e2e/conflicten.spec.ts` met de drie scenario's: alleen app gewijzigd (opslaan lukt, versie 2), alleen server gewijzigd (ingediende bon niet overschreven, melding) en allebei gewijzigd (melding, serverstand blijft, niet-opgeslagen invoer apart, geen bewerkvorm tot herladen).
+- **Expres rood:** `npx playwright test --config=playwright.negatief.config.ts` → **6 failed**, precies de bedoelde negatieve controles. Nieuw is `tests/negatief/conflict-negatief.spec.ts`: de database weigert een oude app die een ingediende bon probeert te overschrijven met `P0001`/`conflict`; de bon blijft `ingediend` met de oorspronkelijke omschrijving en versie 2. Daarna faalt de test bewust op de verwachting dat de oude tekst toch is opgeslagen.
+- **Controle en build:** `npm run check` → 0 fouten, 0 waarschuwingen, 0 hints; `npm run build` → compleet.
+- **Devserver en screenshots:** devserver gestart op `http://127.0.0.1:4321`; de conflictpagina's zijn geladen en vastgelegd in [conflict bij ingediende bon](docs/bewijs/29-conflict-ingediend.png) en [conflict bij beide gewijzigd](docs/bewijs/30-conflict-allebei.png).
+- **Database terug naar seed:** na de testruns en screenshots is `npx supabase db reset` uitgevoerd; de lokale database staat weer op de schone seed (2 bedrijven, 200 bonnen). De lokale `.env` is gitignored en hoort niet bij de oplevering.
+
+## Terugdraaien
+
+- **Vóór deze stap:** commit `b13a26f1d50ed2379ceb0a062254c0e00a94deac`.
+- **Opgeleverd werk:** één nieuwe commit op branch `stap-11-opzetten`, niet naar `main` gepusht. De hash is op te vragen met `git rev-parse HEAD`.
+- **Terug naar vóór deze stap:** `git reset --hard b13a26f1d50ed2379ceb0a062254c0e00a94deac`.
+- **Terug naar het opgeleverde werk:** `git reset --hard <hash van de oplevercommit>`, op te vragen met `git log -1 --format=%H`.

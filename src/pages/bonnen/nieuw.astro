@@ -3,6 +3,7 @@ import AppLayout from '../../layouts/AppLayout.astro';
 import { foutmelding } from '../../lib/toegang';
 
 const actief = Astro.locals.actiefBedrijf;
+const user = Astro.locals.user!;
 if (!actief) return Astro.redirect('/bonnen', 303);
 
 let fout = '';
@@ -53,8 +54,15 @@ if (Astro.request.method === 'POST') {
       </div>
       <div class="kaart-inhoud">
         {fout && <div class="melding melding-fout" role="alert">{fout}</div>}
+        <div class="melding melding-fout" role="alert" data-lokale-fout hidden></div>
 
-        <form method="post" class="form-grid">
+        <form
+          method="post"
+          class="form-grid"
+          data-nieuw-form
+          data-user-id={user.id}
+          data-bedrijf-id={actief.bedrijf_id}
+        >
           <div class="veld">
             <label for="klant">Klant</label>
             <input id="klant" name="klant" type="text" required maxlength="160" value={klant} placeholder="Bijv. Bakkerij De Vries" />
@@ -93,4 +101,85 @@ if (Astro.request.method === 'POST') {
       </p>
     </aside>
   </div>
+
+  <script>
+    import {
+      bewaarWachtende,
+      nieuwWerkbonId,
+      verstuurBon,
+      type WachtendeWerkbon,
+    } from '../../lib/offline';
+
+    const form = document.querySelector<HTMLFormElement>('[data-nieuw-form]');
+    const foutBox = document.querySelector<HTMLElement>('[data-lokale-fout]');
+
+    if (form) {
+      const userId = form.dataset.userId ?? '';
+      const bedrijfId = form.dataset.bedrijfId ?? '';
+      const knop = form.querySelector<HTMLButtonElement>('button[type="submit"]');
+      const knopTekst = 'Opslaan als concept';
+
+      form.addEventListener('submit', async (event) => {
+        event.preventDefault();
+        if (!form.reportValidity() || knop?.disabled) return;
+
+        if (foutBox) {
+          foutBox.hidden = true;
+          foutBox.className = 'melding melding-fout';
+          foutBox.setAttribute('role', 'alert');
+        }
+        if (knop) {
+          knop.disabled = true;
+          knop.textContent = 'Bezig met opslaan…';
+        }
+
+        const data = new FormData(form);
+        const bon: WachtendeWerkbon = {
+          id: nieuwWerkbonId(),
+          bedrijf_id: bedrijfId,
+          user_id: userId,
+          klant: String(data.get('klant') ?? '').trim(),
+          omschrijving: String(data.get('omschrijving') ?? ''),
+          aangemaakt_op: new Date().toISOString(),
+        };
+
+        try {
+          await bewaarWachtende(bon);
+          const resultaat = await verstuurBon(bon);
+
+          if (resultaat.verstuurd) {
+            window.location.assign(`/bonnen/${resultaat.id}?bericht=nieuw`);
+            return;
+          }
+
+          const offline = !navigator.onLine;
+          const heeftServiceWorker = 'serviceWorker' in navigator && Boolean(navigator.serviceWorker.controller);
+          if (!offline || heeftServiceWorker) {
+            window.location.assign('/bonnen?bericht=wachtend');
+            return;
+          }
+
+          if (foutBox) {
+            foutBox.className = 'melding melding-info';
+            foutBox.setAttribute('role', 'status');
+            foutBox.textContent =
+              'De werkbon is lokaal opgeslagen. Hij staat als “Nog niet verstuurd” en wordt verstuurd zodra er verbinding is.';
+            foutBox.hidden = false;
+          }
+          if (knop) knop.textContent = 'Lokaal opgeslagen';
+        } catch {
+          if (foutBox) {
+            foutBox.className = 'melding melding-fout';
+            foutBox.setAttribute('role', 'alert');
+            foutBox.textContent = 'De werkbon kon niet lokaal worden opgeslagen. Probeer het opnieuw.';
+            foutBox.hidden = false;
+          }
+          if (knop) {
+            knop.disabled = false;
+            knop.textContent = knopTekst;
+          }
+        }
+      });
+    }
+  </script>
 </AppLayout>

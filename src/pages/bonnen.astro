@@ -13,6 +13,11 @@ type BonRij = Pick<Werkbon, 'id' | 'klant' | 'omschrijving' | 'status' | 'aangem
 
 const PAGINA_GROOTTE = 25;
 const actief = Astro.locals.actiefBedrijf;
+const user = Astro.locals.user!;
+const wachtendMelding =
+  Astro.url.searchParams.get('bericht') === 'wachtend'
+    ? 'De werkbon is lokaal opgeslagen en staat hieronder als “Nog niet verstuurd”. Hij wordt automatisch verstuurd zodra er verbinding is.'
+    : '';
 const statusParam = Astro.url.searchParams.get('status');
 const actiefFilter = STATUS_VOLGORDE.includes(statusParam as WerkbonStatus) ? (statusParam as WerkbonStatus) : null;
 const paginaParam = Astro.url.searchParams.get('pagina') ?? '';
@@ -128,6 +133,7 @@ const sub = actief
   </header>
 
   {actief?.rol === 'eigenaar' && <div id="export-melding" class="melding" role="status" hidden></div>}
+  {wachtendMelding && <div class="melding melding-info" role="status">{wachtendMelding}</div>}
 
   {
     !actief ? (
@@ -184,6 +190,35 @@ const sub = actief
         </nav>
 
         <section class="kaart" aria-label="Werkbonnen">
+          <div
+            class="wachtende-bonnen"
+            data-wachtende-lijst
+            data-user-id={user.id}
+            data-bedrijf-id={actief.bedrijf_id}
+            data-toon={actiefFilter === null ? 'true' : 'false'}
+            hidden
+          >
+            <div class="kaart-kop">
+              <div>
+                <h2>Nog niet verstuurd</h2>
+                <p>Deze bonnen staan lokaal en worden automatisch verstuurd zodra er verbinding is.</p>
+              </div>
+            </div>
+            <div class="tabel-wrap">
+              <table class="tabel" aria-label="Nog niet verstuurde werkbonnen">
+                <thead>
+                  <tr>
+                    <th>Klant</th>
+                    <th>Status</th>
+                    <th>Monteur</th>
+                    <th>Aangemaakt</th>
+                    <th><span class="sr-only">Openen</span></th>
+                  </tr>
+                </thead>
+                <tbody data-wachtende-rijen></tbody>
+              </table>
+            </div>
+          </div>
           {bonnen.length === 0 ? (
             <div class="leeg">
               <strong>Geen bonnen gevonden</strong>
@@ -318,5 +353,71 @@ const sub = actief
       knop.disabled = false;
       knop.textContent = knopTekst;
     });
+  }
+</script>
+
+<script>
+  import { lijstWachtende } from '../lib/offline';
+
+  const lijst = document.querySelector<HTMLElement>('[data-wachtende-lijst]');
+  if (lijst && lijst.dataset.toon === 'true') {
+    const userId = lijst.dataset.userId ?? '';
+    const bedrijfId = lijst.dataset.bedrijfId ?? '';
+    const rijen = lijst.querySelector<HTMLElement>('[data-wachtende-rijen]');
+    const datumKort = new Intl.DateTimeFormat('nl-NL', { day: '2-digit', month: 'short', year: 'numeric' });
+
+    const maakCel = (tekst: string, klasse?: string): HTMLTableCellElement => {
+      const cel = document.createElement('td');
+      cel.textContent = tekst;
+      if (klasse) cel.className = klasse;
+      return cel;
+    };
+
+    const toon = async () => {
+      if (!rijen) return;
+      let bonnen;
+      try {
+        bonnen = await lijstWachtende(userId, bedrijfId);
+      } catch {
+        return;
+      }
+
+      rijen.replaceChildren();
+      if (bonnen.length === 0) {
+        lijst.hidden = true;
+        return;
+      }
+
+      for (const bon of bonnen) {
+        const rij = document.createElement('tr');
+
+        const klantCel = document.createElement('td');
+        const klant = document.createElement('strong');
+        klant.textContent = bon.klant;
+        const sub = document.createElement('span');
+        sub.className = 'cel-sub';
+        sub.textContent = bon.fout ?? (bon.omschrijving || 'Geen omschrijving');
+        klantCel.append(klant, sub);
+        rij.append(klantCel);
+
+        const statusCel = document.createElement('td');
+        const badge = document.createElement('span');
+        badge.className = 'badge badge-amber';
+        badge.textContent = 'Nog niet verstuurd';
+        statusCel.append(badge);
+        rij.append(statusCel);
+
+        rij.append(maakCel('Jij'));
+        rij.append(maakCel(datumKort.format(new Date(bon.aangemaakt_op)), 'mono'));
+        rij.append(maakCel(bon.fout ? 'Niet geaccepteerd' : 'Wacht op verbinding', 'klein muted'));
+
+        rijen.append(rij);
+      }
+
+      lijst.hidden = false;
+    };
+
+    window.addEventListener('werkbon-wachtrij', () => void toon());
+    void toon();
   }
 </script>

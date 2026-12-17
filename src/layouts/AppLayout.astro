@@ -82,6 +82,22 @@ const initialen = naam
           )
         }
 
+        {
+          actiefBedrijf && user && (
+            <div
+              class="zij-wachtrij"
+              data-wachtrij-teller
+              data-user-id={user.id}
+              data-bedrijf-id={actiefBedrijf.bedrijf_id}
+              data-bedrijf-naam={actiefBedrijf.bedrijf_naam}
+              data-actief="false"
+            >
+              <span>Nog te versturen</span>
+              <strong data-wachtrij-aantal>0</strong>
+            </div>
+          )
+        }
+
         <div class="zij-onder">
           <div class="gebruiker">
             <span class="avatar" aria-hidden="true">{initialen || 'G'}</span>
@@ -100,5 +116,67 @@ const initialen = naam
         <slot />
       </main>
     </div>
+    <script>
+      import { telWachtende, verwerkWachtrij } from '../lib/offline';
+
+      const teller = document.querySelector<HTMLElement>('[data-wachtrij-teller]');
+      if (teller) {
+        const userId = teller.dataset.userId ?? '';
+        const bedrijfId = teller.dataset.bedrijfId ?? '';
+        const bedrijfNaam = teller.dataset.bedrijfNaam ?? '';
+        const aantalEl = teller.querySelector<HTMLElement>('[data-wachtrij-aantal]');
+
+        try {
+          localStorage.setItem(
+            'werkbon-laatste-context',
+            JSON.stringify({ userId, bedrijfId, bedrijfNaam }),
+          );
+        } catch {
+          // Geen localStorage: de offline-shell kan dan geen context tonen.
+        }
+
+        if ('serviceWorker' in navigator) {
+          void navigator.serviceWorker.register('/offline-sw.js').catch(() => {
+            // Offline openen is dan niet beschikbaar; opslaan in de open app blijft werken.
+          });
+        }
+
+        document.querySelector<HTMLFormElement>('form[action="/uitloggen"]')?.addEventListener('submit', () => {
+          try {
+            localStorage.removeItem('werkbon-laatste-context');
+          } catch {
+            // Niets op te ruimen.
+          }
+        });
+
+        const bijwerken = async () => {
+          try {
+            const aantal = await telWachtende(userId, bedrijfId);
+            if (aantalEl) aantalEl.textContent = String(aantal);
+            teller.dataset.actief = aantal > 0 ? 'true' : 'false';
+          } catch {
+            // IndexedDB niet beschikbaar: laat de teller staan.
+          }
+        };
+
+        const synchroniseer = async () => {
+          try {
+            await verwerkWachtrij(userId, bedrijfId);
+          } catch {
+            // Netwerk of IndexedDB tijdelijk niet beschikbaar.
+          }
+          await bijwerken();
+        };
+
+        window.addEventListener('werkbon-wachtrij', () => void bijwerken());
+        window.addEventListener('online', () => void synchroniseer());
+        document.addEventListener('visibilitychange', () => {
+          if (document.visibilityState === 'visible') void synchroniseer();
+        });
+
+        void bijwerken();
+        void synchroniseer();
+      }
+    </script>
   </body>
 </html>

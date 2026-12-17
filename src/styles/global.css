@@ -260,6 +260,34 @@ h3 {
   gap: 12px;
 }
 
+.zij-wachtrij {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: #232327;
+  border: 1px solid #303036;
+  color: #d4d4d8;
+  font-size: 0.84rem;
+  font-weight: 500;
+}
+
+.zij-wachtrij[data-actief='true'] {
+  background: #3a2f17;
+  border-color: #7c5a1a;
+  color: #fde68a;
+}
+
+.zij-wachtrij strong {
+  font-variant-numeric: tabular-nums;
+}
+
+.wachtende-bonnen {
+  border-bottom: 1px solid var(--lijn);
+}
+
 .gebruiker {
   display: flex;
   align-items: center;

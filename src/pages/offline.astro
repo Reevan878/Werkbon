@@ -1,0 +1,341 @@
+---
+// Statische offline-shell. Bevat geen serverdata; de wachtrij staat in IndexedDB.
+const titel = 'Offline · WerkBon';
+---
+
+<!doctype html>
+<html lang="nl">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="light" />
+    <title>{titel}</title>
+    <style>
+      :root {
+        font-family: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+        color: #18181b;
+        background: #f4f4f1;
+      }
+      * { box-sizing: border-box; }
+      body { margin: 0; line-height: 1.5; }
+      main { max-width: 860px; margin: 0 auto; padding: 28px 16px 48px; }
+      h1 { font-size: 1.6rem; margin: 0 0 4px; letter-spacing: -0.03em; }
+      h2 { font-size: 1.05rem; margin: 0 0 12px; }
+      p { margin: 0; }
+      a { color: #1d4ed8; }
+      .kaart { background: #fff; border: 1px solid #e4e4e0; border-radius: 14px; padding: 18px; margin-top: 16px; }
+      .rij { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+      .muted { color: #64646c; font-size: 0.88rem; }
+      .teller { display: inline-flex; align-items: center; gap: 8px; padding: 8px 12px; border-radius: 10px; background: #fffbeb; border: 1px solid #fde68a; color: #b45309; font-weight: 600; font-size: 0.88rem; }
+      .velden { display: grid; gap: 14px; margin-top: 14px; }
+      label { display: block; font-size: 0.84rem; font-weight: 600; margin-bottom: 5px; }
+      input, textarea { width: 100%; padding: 10px 12px; border: 1px solid #d4d4ce; border-radius: 10px; font: inherit; background: #fff; }
+      textarea { min-height: 96px; resize: vertical; }
+      button { padding: 10px 16px; border: 0; border-radius: 10px; background: #2563eb; color: #fff; font: inherit; font-weight: 600; cursor: pointer; }
+      button:disabled { opacity: 0.65; cursor: default; }
+      .melding { margin-top: 12px; padding: 10px 12px; border-radius: 10px; font-size: 0.88rem; background: #eff6ff; border: 1px solid #bfdbfe; color: #1e40af; }
+      .melding.fout { background: #fef2f2; border-color: #fecaca; color: #991b1b; }
+      table { width: 100%; border-collapse: collapse; margin-top: 12px; font-size: 0.9rem; }
+      th, td { text-align: left; padding: 10px 8px; border-bottom: 1px solid #e4e4e0; vertical-align: top; }
+      th { font-size: 0.75rem; text-transform: uppercase; letter-spacing: 0.06em; color: #64646c; }
+      .badge { display: inline-flex; align-items: center; gap: 6px; padding: 4px 9px; border-radius: 999px; font-size: 0.73rem; font-weight: 700; white-space: nowrap; background: #fffbeb; color: #b45309; border: 1px solid #fde68a; }
+      .badge::before { content: ''; width: 6px; height: 6px; border-radius: 999px; background: currentColor; }
+      .fout-tekst { color: #b91c1c; font-size: 0.82rem; }
+      [hidden] { display: none !important; }
+    </style>
+  </head>
+  <body>
+    <main>
+      <div class="rij">
+        <div>
+          <p class="muted">WerkBon</p>
+          <h1>Offline</h1>
+          <p class="muted" id="bedrijfsnaam">Geen verbinding. Je kunt hier wel een werkbon opslaan.</p>
+        </div>
+        <div class="teller">Nog te versturen: <strong id="aantal">0</strong></div>
+      </div>
+
+      <div class="kaart" id="geen-context" hidden>
+        <h2>Nog geen gebruiker bekend</h2>
+        <p class="muted">Log eerst één keer online in om een werkbon zonder verbinding te kunnen opslaan.</p>
+      </div>
+
+      <section class="kaart" id="bon-kaart" hidden>
+        <h2>Nieuwe werkbon</h2>
+        <p class="muted">De bon wordt lokaal opgeslagen en automatisch verstuurd zodra er verbinding is.</p>
+        <form id="offline-form" class="velden">
+          <div>
+            <label for="klant">Klant</label>
+            <input id="klant" name="klant" type="text" required maxlength="160" placeholder="Bijv. Bakkerij De Vries" />
+          </div>
+          <div>
+            <label for="omschrijving">Omschrijving van de werkzaamheden</label>
+            <textarea id="omschrijving" name="omschrijving" maxlength="4000"></textarea>
+          </div>
+          <div>
+            <button type="submit">Opslaan als concept</button>
+          </div>
+        </form>
+        <div class="melding" id="melding" hidden></div>
+      </section>
+
+      <section class="kaart" id="wachtrij-kaart" hidden>
+        <div class="rij">
+          <h2>Nog niet verstuurd</h2>
+          <a href="/bonnen">Naar werkbonnen</a>
+        </div>
+        <p class="muted" id="geen-wachtrij">Er staan geen bonnen te wachten.</p>
+        <table id="wachtrij-tabel" hidden>
+          <thead>
+            <tr>
+              <th>Klant</th>
+              <th>Status</th>
+              <th>Omschrijving</th>
+            </tr>
+          </thead>
+          <tbody id="wachtrij-rijen"></tbody>
+        </table>
+      </section>
+    </main>
+
+    <script is:inline>
+      (() => {
+        const DB_NAAM = 'werkbon-offline';
+        const STORE = 'wachtrij';
+        const CONTEXT_SLEUTEL = 'werkbon-laatste-context';
+        const FOUT_TEKST = {
+          klant_verplicht: 'Vul een klant in.',
+          klant_te_lang: 'De klantnaam mag maximaal 160 tekens bevatten.',
+          omschrijving_te_lang: 'De omschrijving mag maximaal 4000 tekens bevatten.',
+          niet_toegestaan: 'Je hebt geen toegang om deze bon te versturen.',
+          id_already_used: 'Dit bonnummer is al door iemand anders gebruikt.',
+          ongeldige_invoer: 'De bon bevat ongeldige gegevens.',
+          niet_ingelogd: 'Log opnieuw in om de bon te versturen.',
+        };
+
+        let context = null;
+        try {
+          context = JSON.parse(localStorage.getItem(CONTEXT_SLEUTEL) || 'null');
+        } catch {
+          context = null;
+        }
+
+        const geenContext = document.getElementById('geen-context');
+        const bonKaart = document.getElementById('bon-kaart');
+        const wachtrijKaart = document.getElementById('wachtrij-kaart');
+        const aantalEl = document.getElementById('aantal');
+        const bedrijfEl = document.getElementById('bedrijfsnaam');
+        const form = document.getElementById('offline-form');
+        const melding = document.getElementById('melding');
+        const rijen = document.getElementById('wachtrij-rijen');
+        const tabel = document.getElementById('wachtrij-tabel');
+        const geenWachtrij = document.getElementById('geen-wachtrij');
+        let bezig = false;
+
+        function openDb() {
+          return new Promise((resolve, reject) => {
+            const verzoek = indexedDB.open(DB_NAAM, 1);
+            verzoek.onupgradeneeded = () => {
+              if (!verzoek.result.objectStoreNames.contains(STORE)) {
+                verzoek.result.createObjectStore(STORE, { keyPath: 'id' });
+              }
+            };
+            verzoek.onsuccess = () => resolve(verzoek.result);
+            verzoek.onerror = () => reject(verzoek.error);
+          });
+        }
+
+        async function winkel(modus, actie) {
+          const db = await openDb();
+          return new Promise((resolve, reject) => {
+            const tx = db.transaction(STORE, modus);
+            const verzoek = actie(tx.objectStore(STORE));
+            verzoek.onsuccess = () => resolve(verzoek.result);
+            verzoek.onerror = () => reject(verzoek.error);
+          });
+        }
+
+        async function alleBonnen() {
+          const alles = await winkel('readonly', (store) => store.getAll());
+          return alles
+            .filter((bon) => bon.user_id === context.userId && bon.bedrijf_id === context.bedrijfId)
+            .sort((a, b) => a.aangemaakt_op.localeCompare(b.aangemaakt_op));
+        }
+
+        function nieuwId() {
+          if (typeof crypto.randomUUID === 'function') return crypto.randomUUID();
+          const bytes = crypto.getRandomValues(new Uint8Array(16));
+          bytes[6] = (bytes[6] & 0x0f) | 0x40;
+          bytes[8] = (bytes[8] & 0x3f) | 0x80;
+          const hex = [...bytes].map((b) => b.toString(16).padStart(2, '0'));
+          return `${hex.slice(0, 4).join('')}-${hex.slice(4, 6).join('')}-${hex.slice(6, 8).join('')}-${hex.slice(8, 10).join('')}-${hex.slice(10).join('')}`;
+        }
+
+        async function send(bon) {
+          let response;
+          try {
+            response = await fetch('/api/werkbonnen', {
+              method: 'POST',
+              headers: { 'content-type': 'application/json', accept: 'application/json' },
+              body: JSON.stringify({
+                id: bon.id,
+                bedrijf_id: bon.bedrijf_id,
+                klant: bon.klant,
+                omschrijving: bon.omschrijving,
+              }),
+            });
+          } catch {
+            return { verstuurd: false, gestopt: true };
+          }
+
+          let body = null;
+          try {
+            body = await response.json();
+          } catch {
+            body = null;
+          }
+
+          if (response.ok && !response.redirected && body && typeof body.id === 'string') {
+            await winkel('readwrite', (store) => store.delete(bon.id));
+            return { verstuurd: true, id: body.id };
+          }
+
+          const permanent = response.status >= 400 && response.status < 500 && ![401, 408, 429].includes(response.status);
+          if (permanent) {
+            const tekst = FOUT_TEKST[body && body.fout] || 'De bon kon niet worden verstuurd.';
+            await winkel('readwrite', (store) => store.put({ ...bon, fout: tekst }));
+          }
+          return { verstuurd: false, gestopt: response.status === 401 };
+        }
+
+        async function synchroniseer() {
+          if (bezig || !context) return;
+          bezig = true;
+          try {
+            const bonnen = await alleBonnen();
+            for (const bon of bonnen) {
+              if (bon.fout) continue;
+              const resultaat = await send(bon);
+              if (resultaat.verstuurd) {
+                window.location.assign(`/bonnen/${resultaat.id}?bericht=nieuw`);
+                return;
+              }
+              if (resultaat.gestopt) break;
+            }
+          } catch {
+            // IndexedDB of netwerk tijdelijk niet beschikbaar.
+          } finally {
+            bezig = false;
+          }
+        }
+
+        function tekstCel(tekst, klasse) {
+          const cel = document.createElement('td');
+          cel.textContent = tekst;
+          if (klasse) cel.className = klasse;
+          return cel;
+        }
+
+        async function toonWachtrij() {
+          if (!context) return;
+          let bonnen = [];
+          try {
+            bonnen = await alleBonnen();
+          } catch {
+            bonnen = [];
+          }
+          aantalEl.textContent = String(bonnen.length);
+          rijen.replaceChildren();
+          tabel.hidden = bonnen.length === 0;
+          geenWachtrij.hidden = bonnen.length > 0;
+
+          for (const bon of bonnen) {
+            const rij = document.createElement('tr');
+            const klantCel = document.createElement('td');
+            const klant = document.createElement('strong');
+            klant.textContent = bon.klant;
+            klantCel.append(klant);
+            if (bon.fout) {
+              const fout = document.createElement('div');
+              fout.className = 'fout-tekst';
+              fout.textContent = bon.fout;
+              klantCel.append(fout);
+            }
+            rij.append(klantCel);
+
+            const statusCel = document.createElement('td');
+            const badge = document.createElement('span');
+            badge.className = 'badge';
+            badge.textContent = 'Nog niet verstuurd';
+            statusCel.append(badge);
+            rij.append(statusCel);
+
+            rij.append(tekstCel(bon.omschrijving || 'Geen omschrijving', 'muted'));
+            rijen.append(rij);
+          }
+        }
+
+        async function werkBij() {
+          await synchroniseer();
+          await toonWachtrij();
+        }
+
+        if (!context || !context.userId || !context.bedrijfId) {
+          geenContext.hidden = false;
+          return;
+        }
+
+        bonKaart.hidden = false;
+        wachtrijKaart.hidden = false;
+        if (context.bedrijfNaam) bedrijfEl.textContent = `${context.bedrijfNaam} · geen verbinding`;
+
+        form.addEventListener('submit', async (event) => {
+          event.preventDefault();
+          const knop = form.querySelector('button[type="submit"]');
+          if (!form.reportValidity() || (knop && knop.disabled)) return;
+          if (knop) {
+            knop.disabled = true;
+            knop.textContent = 'Bezig met opslaan…';
+          }
+
+          const data = new FormData(form);
+          const bon = {
+            id: nieuwId(),
+            bedrijf_id: context.bedrijfId,
+            user_id: context.userId,
+            klant: String(data.get('klant') || '').trim(),
+            omschrijving: String(data.get('omschrijving') || ''),
+            aangemaakt_op: new Date().toISOString(),
+          };
+
+          try {
+            await winkel('readwrite', (store) => store.put(bon));
+            form.reset();
+            melding.className = 'melding';
+            melding.textContent = 'Lokaal opgeslagen als “Nog niet verstuurd”.';
+            melding.hidden = false;
+            await toonWachtrij();
+            const resultaat = await send(bon);
+            if (resultaat.verstuurd) {
+              window.location.assign(`/bonnen/${resultaat.id}?bericht=nieuw`);
+              return;
+            }
+            await toonWachtrij();
+          } catch {
+            melding.className = 'melding fout';
+            melding.textContent = 'De werkbon kon niet lokaal worden opgeslagen. Probeer het opnieuw.';
+            melding.hidden = false;
+          } finally {
+            if (knop) {
+              knop.disabled = false;
+              knop.textContent = 'Opslaan als concept';
+            }
+          }
+        });
+
+        window.addEventListener('online', () => void werkBij());
+        void werkBij();
+      })();
+    </script>
+  </body>
+</html>

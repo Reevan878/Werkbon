@@ -184,3 +184,33 @@ Datum: 2026-12-16
 - **Vóór deze stap:** commit `4890a3d4488c2d967cdb61dfd58797796e360cd3`.
 - **Opgeleverd werk:** één nieuwe commit op branch `stap-09-opzetten`, niet naar `main` gepusht. De hash is op te vragen met `git rev-parse HEAD`.
 - **Terug naar vóór deze stap:** `git reset --hard 4890a3d`.
+
+# Notities — offline werkbonnen
+
+Datum: 2026-12-17
+
+## Besluiten
+
+- **Lokale wachtrij:** IndexedDB (`werkbon-offline`, store `wachtrij`), per gebruiker en bedrijf. Elke bon krijgt vooraf een UUID van de browser. Sluiten en heropenen verliest de wachtrij niet.
+- **Precies één keer:** de nieuwe `security definer`-RPC `maak_werkbon_met_id(p_id, p_bedrijf_id, p_klant, p_omschrijving)` maakt de bon met het vaste client-id. Bestaat het id al voor dezelfde gebruiker en hetzelfde bedrijf, dan geeft de RPC het bestaande id terug; een ander bedrijf of andere gebruiker krijgt `23505`. Alleen `authenticated` mag uitvoeren. Bestaande RPC's, policies, grants en migraties zijn ongewijzigd.
+- **Versturen:** `nieuw.astro` slaat eerst lokaal op en probeert daarna te versturen via `POST /api/werkbonnen`. Die route gebruikt de sessie-Supabase en roept `maak_werkbon_met_id` aan; er is geen service-role key en geen tweede backend. Een bon verdwijnt pas uit de wachtrij na een geslaagde `200`. Netwerkfout, 5xx of 401 laat hem staan; een permanente 4xx toont een melding en blijft zichtbaar. De teller telt alle wachtende bonnen van de actieve gebruiker/het actieve bedrijf.
+- **Status “Nog niet verstuurd”:** lokale weergave, geen nieuwe database-enum en niet opgeteld bij de serverstatistieken. De bon staat bovenaan de lijst bij “Alle” en in de offline-shell; de zijbalk toont op elke ingelogde pagina “Nog te versturen: N”.
+- **Offline openen:** eigen kleine service worker `public/offline-sw.js` cachet alleen `/offline` (statische shell zonder serverdata). Offline navigaties krijgen die shell; de shell leest de IndexedDB-wachtrij en probeert bij `online` opnieuw te versturen. De laatst actieve gebruiker/bedrijf staat lokaal voor de shell en wordt bij uitloggen gewist. Geen sync-library gebruikt.
+- **Fout tijdens eerste antwoord:** als de server de bon al opsloeg maar de response verloren ging, blijft de bon in de wachtrij. De volgende poging gebruikt hetzelfde id en levert geen tweede bon op.
+
+## Bewijs
+
+- **pgTAP:** na `npx supabase db reset` en `npx supabase test db` → 9 bestanden, **369 tests**, `Result: PASS`. Nieuw is `supabase/tests/009_werkbon_lokaal_id.test.sql` met 18 asserties: rechten, eerste aanroep, tweede aanroep met hetzelfde id (één rij), id-botsing met andere gebruiker/bedrijf, validatie en bestaande `maak_werkbon`.
+- **Playwright E2E:** `npm test` → 19 passed. Nieuw zijn twee tests in `tests/e2e/offline.spec.ts`: offline bon opslaan, badge “Nog niet verstuurd” en teller zien, app sluiten/heropenen offline, daarna verbinden en precies één bon op de server; en een verloren antwoord na een geslaagde eerste poging met daarna opnieuw versturen en nog steeds één bon. Bestaande 17 tests zijn ongewijzigd en groen.
+- **Export:** dezelfde `npm test` run: 4 API-tests en 2 UI-tests groen.
+- **Expres rood:** `npm run test:negatief` → **5 failed**, waarvan nieuw `tests/negatief/offline-dubbel-negatief.spec.ts`. Die bewijst eerst dat twee keer versturen met hetzelfde id één bon oplevert en faalt daarna bewust op de verwachting dat er twee zijn (`Expected: 2, Received: 1`). De vier bestaande negatieve controles falen nog steeds om hun eigen bewezen reden.
+- **Controle en build:** `npm run check` → 0 fouten, 0 waarschuwingen, 0 hints; `npm run build` → compleet.
+- **Dev server:** `npm run dev -- --host 127.0.0.1 --port 4326` gestart; `GET /login` gaf HTTP 200.
+- **Screenshots:** [offline bon nog niet verstuurd](docs/bewijs/27-offline-nog-niet-verstuurd.png) en [na synchronisatie](docs/bewijs/28-offline-gesynchroniseerd.png).
+- **Database terug naar seed:** na de testruns `npx supabase db reset` uitgevoerd; de lokale database staat weer op de schone seed (2 bedrijven, 200 bonnen).
+
+## Terugdraaien
+
+- **Vóór deze stap:** commit `7c8db26`.
+- **Opgeleverd werk:** één nieuwe commit op branch `stap-10-opzetten`, niet naar `main` gepusht. De hash is op te vragen met `git rev-parse HEAD`.
+- **Terug naar vóór deze stap:** `git reset --hard 7c8db26`.

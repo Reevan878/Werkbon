@@ -1,0 +1,623 @@
+---
+import AppLayout from '../../layouts/AppLayout.astro';
+import type { WerkbonFoto } from '../../lib/fotos';
+import {
+  datumTijd,
+  foutmelding,
+  kanBewerken,
+  kanFactureren,
+  kanTerugzetten,
+  STATUS_KLEUR,
+  STATUS_LABEL,
+  urenWeergave,
+  type Werkbon,
+  type WerkbonOvergang,
+} from '../../lib/toegang';
+
+const actief = Astro.locals.actiefBedrijf;
+const user = Astro.locals.user!;
+if (!actief) return Astro.redirect('/bonnen', 303);
+
+const id = Astro.params.id ?? '';
+let actieFout = '';
+let bewaardeKlant: string | null = null;
+let bewaardeOmschrijving: string | null = null;
+let bewaardeUren: string | null = null;
+let bewaardeMateriaal: string | null = null;
+let bewaardeRedenTerug = '';
+let conflict = false;
+
+if (Astro.request.method === 'POST') {
+  const form = await Astro.request.formData();
+  const actie = String(form.get('actie') ?? '');
+
+  if (actie === 'opslaan') {
+    const klant = String(form.get('klant') ?? '').trim();
+    const omschrijving = String(form.get('omschrijving') ?? '');
+    const urenTekst = String(form.get('uren') ?? '').trim().replace(',', '.');
+    const materiaal = String(form.get('materiaal') ?? '');
+    const versieTekst = String(form.get('versie') ?? '').trim();
+    const basisVersie = Number(versieTekst);
+    const basisVersieGeldig =
+      /^\d+$/.test(versieTekst) && Number.isSafeInteger(basisVersie) && basisVersie >= 1;
+    const uren = Number(urenTekst);
+    const urenGeldig =
+      urenTekst !== '' &&
+      Number.isFinite(uren) &&
+      uren >= 0 &&
+      uren <= 999.99 &&
+      Math.abs(uren * 100 - Math.round(uren * 100)) < 1e-9;
+    bewaardeKlant = klant;
+    bewaardeOmschrijving = omschrijving;
+    bewaardeUren = urenTekst;
+    bewaardeMateriaal = materiaal;
+
+    if (!basisVersieGeldig) {
+      conflict = true;
+      actieFout = foutmelding({ message: 'conflict' });
+    } else if (!klant) {
+      actieFout = 'Vul een klant in.';
+    } else if (!urenGeldig) {
+      actieFout = 'Vul geldige uren in (0 tot en met 999,99, maximaal twee decimalen).';
+    } else if (materiaal.length > 4000) {
+      actieFout = 'Materiaal mag maximaal 4000 tekens bevatten.';
+    } else {
+      const { data, error } = await Astro.locals.supabase.rpc('bewaar_werkbon', {
+        p_id: id,
+        p_versie: basisVersie,
+        p_klant: klant,
+        p_omschrijving: omschrijving,
+        p_uren: uren,
+        p_materiaal: materiaal,
+      });
+
+      if (error) {
+        conflict = error.message?.includes('conflict') ?? false;
+        actieFout = foutmelding(error);
+      } else if (typeof data !== 'number') {
+        actieFout = 'Je wijzigingen zijn niet opgeslagen. Probeer het opnieuw.';
+      } else {
+        return Astro.redirect(`/bonnen/${id}?bericht=opgeslagen`, 303);
+      }
+    }
+  } else if (actie === 'inleveren') {
+    const { error } = await Astro.locals.supabase.rpc('dien_werkbon_in', { p_id: id });
+    if (error) actieFout = foutmelding(error);
+    else return Astro.redirect(`/bonnen/${id}?bericht=ingeleverd`, 303);
+  } else if (actie === 'goedkeuren') {
+    const { error } = await Astro.locals.supabase.rpc('beoordeel_werkbon', {
+      p_id: id,
+      p_goedkeuren: true,
+      p_reden: null,
+    });
+    if (error) actieFout = foutmelding(error);
+    else return Astro.redirect(`/bonnen/${id}?bericht=goedgekeurd`, 303);
+  } else if (actie === 'afwijzen') {
+    const reden = String(form.get('reden') ?? '').trim();
+    if (!reden) {
+      actieFout = 'Geef een reden op bij afwijzen.';
+    } else {
+      const { error } = await Astro.locals.supabase.rpc('beoordeel_werkbon', {
+        p_id: id,
+        p_goedkeuren: false,
+        p_reden: reden,
+      });
+      if (error) actieFout = foutmelding(error);
+      else return Astro.redirect(`/bonnen/${id}?bericht=afgewezen`, 303);
+    }
+  } else if (actie === 'factureren') {
+    const { error } = await Astro.locals.supabase.rpc('factureer_werkbon', { p_id: id });
+    if (error) actieFout = foutmelding(error);
+    else return Astro.redirect(`/bonnen/${id}?bericht=gefactureerd`, 303);
+  } else if (actie === 'terugzetten') {
+    const reden = String(form.get('reden_terug') ?? '').trim();
+    bewaardeRedenTerug = reden;
+    if (!reden) {
+      actieFout = 'Geef een reden op om de bon terug te zetten naar concept.';
+    } else if (reden.length > 1000) {
+      actieFout = 'De reden mag maximaal 1000 tekens bevatten.';
+    } else {
+      const { error } = await Astro.locals.supabase.rpc('zet_werkbon_terug', {
+        p_id: id,
+        p_reden: reden,
+      });
+      if (error) actieFout = foutmelding(error);
+      else return Astro.redirect(`/bonnen/${id}?bericht=teruggezet`, 303);
+    }
+  } else {
+    actieFout = 'Onbekende actie.';
+  }
+}
+
+const { data, error } = await Astro.locals.supabase
+  .from('werkbonnen')
+  .select('*')
+  .eq('id', id)
+  .eq('bedrijf_id', actief.bedrijf_id)
+  .maybeSingle();
+
+const bon = (data ?? null) as Werkbon | null;
+
+if (!bon) {
+  Astro.response.status = 404;
+}
+
+const overgangen: WerkbonOvergang[] = [];
+const fotos: WerkbonFoto[] = [];
+const namen = new Map<string, string>();
+if (bon) {
+  const { data: overgangenData } = await Astro.locals.supabase
+    .from('werkbon_overgangen')
+    .select('*')
+    .eq('werkbon_id', bon.id)
+    .eq('bedrijf_id', actief.bedrijf_id)
+    .order('id', { ascending: true });
+  if (overgangenData) overgangen.push(...(overgangenData as WerkbonOvergang[]));
+
+  const ids = [
+    ...new Set(
+      [bon.aangemaakt_door, bon.ingediend_door, bon.beoordeeld_door, ...overgangen.map((o) => o.door)].filter(Boolean) as string[],
+    ),
+  ];
+  if (ids.length > 0) {
+    const { data: profielen } = await Astro.locals.supabase.from('profielen').select('id, naam').in('id', ids);
+    for (const p of (profielen ?? []) as { id: string; naam: string }[]) namen.set(p.id, p.naam);
+  }
+
+  const { data: fotosData } = await Astro.locals.supabase
+    .from('werkbon_fotos')
+    .select('*')
+    .eq('werkbon_id', bon.id)
+    .eq('bedrijf_id', actief.bedrijf_id)
+    .order('aangemaakt_op', { ascending: true });
+  if (fotosData) fotos.push(...(fotosData as WerkbonFoto[]));
+}
+
+const berichten: Record<string, string> = {
+  nieuw: 'Werkbon aangemaakt als concept. Controleer de gegevens en lever de bon in wanneer hij klaar is.',
+  opgeslagen: 'Wijzigingen zijn opgeslagen.',
+  ingeleverd: 'Werkbon ingeleverd bij de planner.',
+  goedgekeurd: 'Werkbon goedgekeurd.',
+  afgewezen: 'Werkbon afgewezen. De monteur kan de bon aanpassen en opnieuw inleveren.',
+  gefactureerd: 'Werkbon gefactureerd.',
+  teruggezet: 'Werkbon teruggezet naar concept. De monteur kan de bon weer aanpassen.',
+  'foto-toegevoegd': 'Foto toegevoegd.',
+  'foto-verwijderd': 'Foto verwijderd.',
+};
+const bericht = berichten[Astro.url.searchParams.get('bericht') ?? ''] ?? '';
+
+const magBewerken = bon ? kanBewerken(bon, user.id) : false;
+const magBeoordelen = Boolean(bon && actief.rol !== 'monteur' && bon.status === 'ingediend');
+const magFactureren = bon ? kanFactureren(bon, actief.rol) : false;
+const magTerugzetten = bon ? kanTerugzetten(bon, actief.rol) : false;
+const klantWaarde = bewaardeKlant ?? bon?.klant ?? '';
+const omschrijvingWaarde = bewaardeOmschrijving ?? bon?.omschrijving ?? '';
+const urenWaarde = bewaardeUren ?? String(Number(bon?.uren ?? 0));
+const materiaalWaarde = bewaardeMateriaal ?? bon?.materiaal ?? '';
+const urenLabel = urenWeergave(bon?.uren);
+---
+
+<AppLayout titel={bon ? `Werkbon · ${bon.klant}` : 'Werkbon'} actief="bonnen">
+  <a class="terug" href="/bonnen"><span aria-hidden="true">←</span> Terug naar werkbonnen</a>
+
+  {
+    error ? (
+      <div class="melding melding-fout" role="alert">De werkbon kon niet worden geladen. Probeer het opnieuw.</div>
+    ) : !bon ? (
+      <div class="kaart">
+        <div class="leeg">
+          <strong>Werkbon niet gevonden</strong>
+          Deze bon bestaat niet, of je hebt er geen toegang toe.
+        </div>
+      </div>
+    ) : (
+      <>
+        <header class="pagina-kop">
+          <div>
+            <p class="eyebrow">{actief.bedrijf_naam} · Werkbon</p>
+            <div class="bon-titel">
+              <h1>{bon.klant}</h1>
+              <span class={`badge badge-${STATUS_KLEUR[bon.status]}`} style="margin-top: 6px;">{STATUS_LABEL[bon.status]}</span>
+            </div>
+            <p class="kop-sub">Aangemaakt op {datumTijd(bon.aangemaakt_op)} door {namen.get(bon.aangemaakt_door) ?? 'onbekend'}.</p>
+          </div>
+        </header>
+
+        {bericht && <div class="melding melding-ok" role="status">{bericht}</div>}
+        {actieFout && <div class="melding melding-fout" role="alert">{actieFout}</div>}
+
+        {conflict && bon && (
+          <section class="kaart" aria-label="Niet opgeslagen wijzigingen">
+            <div class="kaart-kop">
+              <div>
+                <h2>Niet opgeslagen wijzigingen</h2>
+                <p>Deze invoer staat niet op de server. Herlaad de bon en voer je wijziging opnieuw in.</p>
+              </div>
+            </div>
+            <div class="kaart-inhoud">
+              <dl class="meta-lijst">
+                <div class="meta-rij">
+                  <dt>Klant</dt>
+                  <dd>{bewaardeKlant || '—'}</dd>
+                </div>
+                <div class="meta-rij">
+                  <dt>Omschrijving</dt>
+                  <dd style="white-space: pre-wrap; text-align: left; font-weight: 500;">{bewaardeOmschrijving || '—'}</dd>
+                </div>
+                <div class="meta-rij">
+                  <dt>Uren</dt>
+                  <dd class="mono">{bewaardeUren || '—'}</dd>
+                </div>
+                <div class="meta-rij">
+                  <dt>Materiaal</dt>
+                  <dd style="white-space: pre-wrap; text-align: left; font-weight: 500;">{bewaardeMateriaal || '—'}</dd>
+                </div>
+              </dl>
+              <div class="form-acties">
+                <a class="knop knop-secundair" href={`/bonnen/${bon.id}`}>Herlaad de bon</a>
+              </div>
+            </div>
+          </section>
+        )}
+
+        <div class="detail-grid">
+          <div class="detail-hoofd">
+            <section class="kaart kaart-inhoud">
+              <h2>Omschrijving</h2>
+              {bon.omschrijving ? (
+                <p class="bon-omschrijving">{bon.omschrijving}</p>
+              ) : (
+                <p class="bon-omschrijving muted">Er is nog geen omschrijving ingevuld.</p>
+              )}
+            </section>
+
+            <section class="kaart kaart-inhoud" aria-label="Uren en materiaal">
+              <h2>Uren en materiaal</h2>
+              <dl class="meta-lijst" style="margin-top: 14px;">
+                <div class="meta-rij">
+                  <dt>Uren</dt>
+                  <dd class="mono">{urenLabel} uur</dd>
+                </div>
+                <div class="meta-rij">
+                  <dt>Materiaal</dt>
+                  <dd style="white-space: pre-wrap; text-align: left; font-weight: 500;">{bon.materiaal || 'Geen materiaal ingevuld.'}</dd>
+                </div>
+              </dl>
+              {bon.status !== 'concept' && bon.status !== 'afgewezen' && (
+                <p class="klein muted" style="margin-top: 12px;">Na inleveren zijn uren en materiaal vergrendeld.</p>
+              )}
+            </section>
+
+            <section class="kaart" aria-label="Foto's">
+              <div class="kaart-kop">
+                <div>
+                  <h2>Foto's</h2>
+                  <p>Foto's van het werk, alleen zichtbaar voor het eigen bedrijf.</p>
+                </div>
+                <span class="badge badge-neutraal">
+                  {fotos.length} {fotos.length === 1 ? 'foto' : "foto's"}
+                </span>
+              </div>
+              <div class="kaart-inhoud">
+                {fotos.length === 0 ? (
+                  <p class="muted">Nog geen foto's toegevoegd.</p>
+                ) : (
+                  <div class="foto-grid">
+                    {fotos.map((foto, index) => (
+                      <figure class="foto-item">
+                        <a
+                          href={`/bonnen/${bon.id}/fotos/${foto.id}`}
+                          target="_blank"
+                          rel="noopener"
+                          aria-label={`Foto ${index + 1} vergroot openen`}
+                        >
+                          <img
+                            src={`/bonnen/${bon.id}/fotos/${foto.id}`}
+                            alt={`Foto ${index + 1} van ${bon.klant}`}
+                            loading="lazy"
+                          />
+                        </a>
+                        {magBewerken && (
+                          <form method="post" action={`/bonnen/${bon.id}/fotos/${foto.id}`}>
+                            <button type="submit" class="knop knop-gevaar knop-klein knop-vol">Verwijderen</button>
+                          </form>
+                        )}
+                      </figure>
+                    ))}
+                  </div>
+                )}
+
+                {magBewerken ? (
+                  <>
+                    <form
+                      method="post"
+                      action={`/bonnen/${bon.id}/fotos`}
+                      enctype="multipart/form-data"
+                      class="foto-upload"
+                      data-foto-upload
+                    >
+                      <div class="veld">
+                        <label for="foto">Foto toevoegen</label>
+                        <input
+                          id="foto"
+                          name="foto"
+                          type="file"
+                          accept="image/jpeg,image/png"
+                          capture="environment"
+                          required
+                        />
+                        <span class="veld-hint">JPG of PNG, maximaal 5 MB. Op de telefoon opent de camera.</span>
+                      </div>
+                      <button type="submit" class="knop knop-secundair">Foto uploaden</button>
+                    </form>
+                    <div class="melding melding-fout foto-fout" role="alert" data-foto-fout hidden></div>
+                  </>
+                ) : (
+                  fotos.length > 0 && (
+                    <p class="klein muted" style="margin-top: 12px;">Foto's zijn vergrendeld na inleveren.</p>
+                  )
+                )}
+              </div>
+            </section>
+
+            {bon.status === 'afgewezen' && (
+              <div class="reden-box" role="status">
+                <strong>Reden van afwijzing</strong>
+                {bon.afwijzingsreden}
+              </div>
+            )}
+
+            {(bon.status === 'goedgekeurd' || bon.status === 'gefactureerd') && (
+              <div class="goedkeur-box" role="status">
+                Goedgekeurd door {namen.get(bon.beoordeeld_door ?? '') ?? 'de planner'} op {datumTijd(bon.beoordeeld_op)}.
+              </div>
+            )}
+
+            {magBewerken && !conflict && (
+              <section class="kaart">
+                <div class="kaart-kop">
+                  <div>
+                    <h2>Bon aanpassen</h2>
+                    <p>Je kunt klant, omschrijving, uren en materiaal wijzigen zolang de bon concept of afgewezen is.</p>
+                  </div>
+                </div>
+                <div class="kaart-inhoud">
+                  <form method="post" class="form-grid">
+                    <input type="hidden" name="actie" value="opslaan" />
+                    <input type="hidden" name="versie" value={bon.versie} />
+                    <div class="veld">
+                      <label for="klant">Klant</label>
+                      <input id="klant" name="klant" type="text" required maxlength="160" value={klantWaarde} />
+                    </div>
+                    <div class="veld">
+                      <label for="omschrijving">Omschrijving</label>
+                      <textarea id="omschrijving" name="omschrijving" maxlength="4000">{omschrijvingWaarde}</textarea>
+                    </div>
+                    <div class="veld">
+                      <label for="uren">Uren</label>
+                      <input
+                        id="uren"
+                        name="uren"
+                        type="text"
+                        inputmode="decimal"
+                        required
+                        value={urenWaarde}
+                        placeholder="0"
+                        autocomplete="off"
+                      />
+                      <span class="veld-hint">Totaal bestede uren, bijvoorbeeld 2,5.</span>
+                    </div>
+                    <div class="veld">
+                      <label for="materiaal">Materiaal</label>
+                      <textarea id="materiaal" name="materiaal" maxlength="4000" placeholder="Bijv. 2 meter kabel en een lasdoos.">{materiaalWaarde}</textarea>
+                    </div>
+                    <div class="form-acties">
+                      <button type="submit" class="knop knop-secundair">Wijzigingen opslaan</button>
+                    </div>
+                  </form>
+                </div>
+              </section>
+            )}
+
+            <section class="kaart">
+              <div class="kaart-kop">
+                <div>
+                  <h2>Historie</h2>
+                  <p>Wie de status wijzigde, wanneer en waarom.</p>
+                </div>
+              </div>
+              {overgangen.length === 0 ? (
+                <div class="leeg">
+                  <strong>Nog geen statuswijzigingen vastgelegd</strong>
+                  Nieuwe statuswijzigingen verschijnen hier automatisch.
+                </div>
+              ) : (
+                <div class="tabel-wrap">
+                  <table class="tabel" aria-label="Historie van statuswijzigingen" style="min-width: 560px;">
+                    <thead>
+                      <tr>
+                        <th>Wie</th>
+                        <th>Wanneer</th>
+                        <th>Van</th>
+                        <th>Naar</th>
+                        <th>Reden</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {overgangen.map((overgang) => (
+                        <tr>
+                          <td>{namen.get(overgang.door) ?? 'Onbekend'}</td>
+                          <td class="mono">{datumTijd(overgang.op)}</td>
+                          <td>{STATUS_LABEL[overgang.van]}</td>
+                          <td>{STATUS_LABEL[overgang.naar]}</td>
+                          <td style="white-space: normal;">
+                            {overgang.reden &&
+                            !(bon.status === 'afgewezen' && overgang.naar === 'afgewezen' && overgang.reden === bon.afwijzingsreden)
+                              ? overgang.reden
+                              : '—'}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </section>
+          </div>
+
+          <aside class="kaart kaart-inhoud" aria-label="Details en acties">
+            <h2>Details</h2>
+            <dl class="meta-lijst" style="margin-top: 14px;">
+              <div class="meta-rij">
+                <dt>Aangemaakt door</dt>
+                <dd>{namen.get(bon.aangemaakt_door) ?? 'Onbekend'}</dd>
+              </div>
+              <div class="meta-rij">
+                <dt>Ingediend op</dt>
+                <dd class="mono">{datumTijd(bon.ingediend_op)}</dd>
+              </div>
+              <div class="meta-rij">
+                <dt>Beoordeeld op</dt>
+                <dd class="mono">{datumTijd(bon.beoordeeld_op)}</dd>
+              </div>
+              <div class="meta-rij">
+                <dt>Laatst bijgewerkt</dt>
+                <dd class="mono">{datumTijd(bon.bijgewerkt_op)}</dd>
+              </div>
+            </dl>
+
+            {magBewerken && (
+              <div class="actie-blok">
+                <h3>{bon.status === 'afgewezen' ? 'Opnieuw inleveren' : 'Klaar voor controle?'}</h3>
+                <p class="klein muted">
+                  {bon.status === 'afgewezen'
+                    ? 'Nadat je de bon hebt aangepast, kun je hem opnieuw bij de planner inleveren.'
+                    : 'Na inleveren kan de planner de bon goedkeuren of afwijzen. Je kunt de inhoud daarna niet meer wijzigen.'}
+                </p>
+                <form method="post">
+                  <input type="hidden" name="actie" value="inleveren" />
+                  <button type="submit" class="knop knop-primair knop-vol">
+                    {bon.status === 'afgewezen' ? 'Opnieuw inleveren' : 'Inleveren bij planner'}
+                  </button>
+                </form>
+              </div>
+            )}
+
+            {magBeoordelen && (
+              <div class="actie-blok">
+                <h3>Beoordelen</h3>
+                <p class="klein muted">Controleer de bon en keur hem goed of wijs hem met een reden af.</p>
+                <form method="post">
+                  <input type="hidden" name="actie" value="goedkeuren" />
+                  <button type="submit" class="knop knop-primair knop-vol">Goedkeuren</button>
+                </form>
+                <form method="post" class="form-grid" style="margin-top: 4px;">
+                  <input type="hidden" name="actie" value="afwijzen" />
+                  <div class="veld">
+                    <label for="reden">Reden bij afwijzen</label>
+                    <textarea id="reden" name="reden" required maxlength="1000" placeholder="Bijv. Omschrijving is niet compleet." style="min-height: 88px;"></textarea>
+                  </div>
+                  <button type="submit" class="knop knop-gevaar knop-vol">Afwijzen</button>
+                </form>
+              </div>
+            )}
+
+            {magFactureren && (
+              <div class="actie-blok">
+                <h3>Factureren</h3>
+                <p class="klein muted">Markeer de goedgekeurde bon als gefactureerd. Daarna is de bon definitief.</p>
+                <form method="post">
+                  <input type="hidden" name="actie" value="factureren" />
+                  <button type="submit" class="knop knop-primair knop-vol">Factureren</button>
+                </form>
+              </div>
+            )}
+
+            {magTerugzetten && (
+              <div class="actie-blok">
+                <h3>Terugzetten naar concept</h3>
+                <p class="klein muted">Alleen met een reden. De monteur kan de bon daarna weer aanpassen; de historie blijft bewaard.</p>
+                <form method="post" class="form-grid">
+                  <input type="hidden" name="actie" value="terugzetten" />
+                  <div class="veld">
+                    <label for="reden_terug">Reden voor terugzetten naar concept</label>
+                    <textarea id="reden_terug" name="reden_terug" required maxlength="1000" placeholder="Bijv. Uren kloppen niet." style="min-height: 88px;">{bewaardeRedenTerug}</textarea>
+                  </div>
+                  <button type="submit" class="knop knop-gevaar knop-vol">Terugzetten naar concept</button>
+                </form>
+              </div>
+            )}
+
+            {bon.status === 'ingediend' && actief.rol === 'monteur' && (
+              <div class="actie-blok">
+                <div class="melding melding-info" style="margin: 0;">Deze bon wacht op beoordeling door de planner.</div>
+              </div>
+            )}
+
+            {bon.status === 'goedgekeurd' && actief.rol === 'monteur' && (
+              <div class="actie-blok">
+                <p class="klein muted">Deze bon is goedgekeurd en kan niet meer worden gewijzigd.</p>
+              </div>
+            )}
+
+            {bon.status === 'gefactureerd' && (
+              <div class="actie-blok">
+                <p class="klein muted">Deze bon is gefactureerd en definitief. Er zijn geen acties meer mogelijk.</p>
+              </div>
+            )}
+          </aside>
+        </div>
+      </>
+    )
+  }
+  <script is:inline>
+    (() => {
+      const form = document.querySelector('[data-foto-upload]');
+      const foutBox = document.querySelector('[data-foto-fout]');
+      if (!(form instanceof HTMLFormElement) || !(foutBox instanceof HTMLElement)) return;
+
+      const berichten = {
+        bestand_te_groot: 'De foto is groter dan 5 MB.',
+        ongeldig_bestandstype: 'Alleen JPG en PNG zijn toegestaan.',
+        bestand_ontbreekt: 'Kies een foto om te uploaden.',
+        niet_toegestaan: 'Je kunt geen foto aan deze bon toevoegen.',
+      };
+      const knop = form.querySelector('button[type="submit"]');
+
+      form.addEventListener('submit', async (event) => {
+        event.preventDefault();
+        foutBox.hidden = true;
+        if (knop instanceof HTMLButtonElement) knop.disabled = true;
+
+        try {
+          const response = await fetch(form.action, {
+            method: 'POST',
+            body: new FormData(form),
+            headers: { Accept: 'application/json' },
+            credentials: 'same-origin',
+          });
+
+          if (response.ok) {
+            window.location.assign(`${window.location.pathname}?bericht=foto-toegevoegd`);
+            return;
+          }
+
+          let code = 'upload_mislukt';
+          try {
+            const body = await response.json();
+            if (body && typeof body.fout === 'string') code = body.fout;
+          } catch {
+            // Geen JSON-body: gebruik de algemene melding.
+          }
+          foutBox.textContent = berichten[code] ?? 'De foto kon niet worden geüpload. Probeer het opnieuw.';
+          foutBox.hidden = false;
+        } catch {
+          foutBox.textContent = 'De foto kon niet worden geüpload. Probeer het opnieuw.';
+          foutBox.hidden = false;
+        } finally {
+          if (knop instanceof HTMLButtonElement) knop.disabled = false;
+        }
+      });
+    })();
+  </script>
+</AppLayout>

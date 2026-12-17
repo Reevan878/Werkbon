@@ -1,0 +1,26 @@
+BEGIN
+SET
+SET
+         ingelogde_gebruiker          
+--------------------------------------
+ aaaaaaaa-0000-4000-8000-000000000002
+(1 row)
+
+                                                                                                                                                                                       QUERY PLAN                                                                                                                                                                                       
+----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ Limit  (cost=0.41..1632.78 rows=1000 width=261) (actual time=0.556..10.855 rows=1000 loops=1)
+   Output: id, bedrijf_id, klant, omschrijving, status, aangemaakt_door, ingediend_door, ingediend_op, beoordeeld_door, beoordeeld_op, afwijzingsreden, aangemaakt_op, bijgewerkt_op, uren, materiaal, klant_id
+   Buffers: shared hit=3300
+   ->  Index Scan using werkbonnen_bedrijf_idx on public.werkbonnen  (cost=0.41..31774.35 rows=19465 width=261) (actual time=0.555..10.753 rows=1000 loops=1)
+         Output: id, bedrijf_id, klant, omschrijving, status, aangemaakt_door, ingediend_door, ingediend_op, beoordeeld_door, beoordeeld_op, afwijzingsreden, aangemaakt_op, bijgewerkt_op, uren, materiaal, klant_id
+         Index Cond: (werkbonnen.bedrijf_id = '11111111-1111-4111-8111-111111111111'::uuid)
+         Filter: (((werkbonnen.aangemaakt_door = (COALESCE(NULLIF(current_setting('request.jwt.claim.sub'::text, true), ''::text), ((NULLIF(current_setting('request.jwt.claims'::text, true), ''::text))::jsonb ->> 'sub'::text)))::uuid) AND heeft_rol(werkbonnen.bedrijf_id, '{monteur,planner,eigenaar}'::rol[])) OR heeft_rol(werkbonnen.bedrijf_id, '{planner,eigenaar}'::rol[]))
+         Buffers: shared hit=3300
+ Query Identifier: -9166855705661284364
+ Planning:
+   Buffers: shared hit=215
+ Planning Time: 0.466 ms
+ Execution Time: 11.003 ms
+(13 rows)
+
+ROLLBACK

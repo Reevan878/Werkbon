@@ -1,0 +1,423 @@
+---
+import AppLayout from '../layouts/AppLayout.astro';
+import {
+  datumKort,
+  STATUS_KLEUR,
+  STATUS_LABEL,
+  STATUS_VOLGORDE,
+  type Werkbon,
+  type WerkbonStatus,
+} from '../lib/toegang';
+
+type BonRij = Pick<Werkbon, 'id' | 'klant' | 'omschrijving' | 'status' | 'aangemaakt_door' | 'aangemaakt_op'>;
+
+const PAGINA_GROOTTE = 25;
+const actief = Astro.locals.actiefBedrijf;
+const user = Astro.locals.user!;
+const wachtendMelding =
+  Astro.url.searchParams.get('bericht') === 'wachtend'
+    ? 'De werkbon is lokaal opgeslagen en staat hieronder als “Nog niet verstuurd”. Hij wordt automatisch verstuurd zodra er verbinding is.'
+    : '';
+const statusParam = Astro.url.searchParams.get('status');
+const actiefFilter = STATUS_VOLGORDE.includes(statusParam as WerkbonStatus) ? (statusParam as WerkbonStatus) : null;
+const paginaParam = Astro.url.searchParams.get('pagina') ?? '';
+const gevraagdePagina =
+  /^\d+$/.test(paginaParam) && Number.isSafeInteger(Number(paginaParam)) && Number(paginaParam) >= 1
+    ? Number(paginaParam)
+    : 1;
+
+let bonnen: BonRij[] = [];
+let namen = new Map<string, string>();
+let fout = '';
+let pagina = 1;
+let totaalPaginas = 1;
+const tellingen: Record<'totaal' | WerkbonStatus, number> = {
+  totaal: 0,
+  concept: 0,
+  ingediend: 0,
+  goedgekeurd: 0,
+  gefactureerd: 0,
+  afgewezen: 0,
+};
+let filterTotaal = 0;
+
+if (actief) {
+  const { data: statusUitkomsten, error: tellingFout } = await Astro.locals.supabase.rpc('werkbon_status_tellingen', {
+    p_bedrijf_id: actief.bedrijf_id,
+  });
+
+  if (tellingFout) {
+    fout = 'De werkbonnen konden niet worden geladen.';
+  } else {
+    for (const uitkomst of (statusUitkomsten ?? []) as { status: WerkbonStatus; aantal: number | string }[]) {
+      const aantal = Number(uitkomst.aantal) || 0;
+      tellingen[uitkomst.status] = aantal;
+      tellingen.totaal += aantal;
+    }
+
+    filterTotaal = actiefFilter ? tellingen[actiefFilter] : tellingen.totaal;
+    totaalPaginas = Math.max(1, Math.ceil(filterTotaal / PAGINA_GROOTTE));
+    pagina = Math.min(gevraagdePagina, totaalPaginas);
+
+    if (filterTotaal > 0) {
+      const van = (pagina - 1) * PAGINA_GROOTTE;
+      let query = Astro.locals.supabase
+        .from('werkbonnen')
+        .select('id, klant, omschrijving, status, aangemaakt_door, aangemaakt_op')
+        .eq('bedrijf_id', actief.bedrijf_id);
+      if (actiefFilter) query = query.eq('status', actiefFilter);
+
+      const { data, error } = await query
+        .order('aangemaakt_op', { ascending: false })
+        .order('id', { ascending: false })
+        .range(van, van + PAGINA_GROOTTE - 1);
+
+      if (error) {
+        fout = 'De werkbonnen konden niet worden geladen.';
+      } else {
+        bonnen = (data ?? []) as BonRij[];
+        const ids = [...new Set(bonnen.map((bon) => bon.aangemaakt_door))];
+        if (ids.length > 0) {
+          const { data: profielen } = await Astro.locals.supabase.from('profielen').select('id, naam').in('id', ids);
+          namen = new Map(((profielen ?? []) as { id: string; naam: string }[]).map((p) => [p.id, p.naam]));
+        }
+      }
+    }
+  }
+}
+
+function paginaHref(nummer: number): string {
+  const params = new URLSearchParams();
+  if (actiefFilter) params.set('status', actiefFilter);
+  if (nummer > 1) params.set('pagina', String(nummer));
+  const query = params.toString();
+  return query ? `/bonnen?${query}` : '/bonnen';
+}
+
+const kop = actief
+  ? actief.rol === 'monteur'
+    ? 'Mijn werkbonnen'
+    : 'Alle werkbonnen'
+  : 'Werkbonnen';
+const sub = actief
+  ? actief.rol === 'monteur'
+    ? 'Je ziet hier alleen de bonnen die jij zelf hebt aangemaakt.'
+    : `Bekijk en beoordeel de bonnen van ${actief.bedrijf_naam}.`
+  : '';
+---
+
+<AppLayout titel="Werkbonnen" actief="bonnen">
+  <header class="pagina-kop">
+    <div>
+      <p class="eyebrow">{actief ? actief.bedrijf_naam : 'WerkBon'}</p>
+      <h1>{kop}</h1>
+      {sub && <p class="kop-sub">{sub}</p>}
+    </div>
+    {
+      actief && (
+        <div class="knop-rij">
+          {actief.rol === 'eigenaar' && (
+            <button
+              type="button"
+              class="knop knop-secundair"
+              id="exporteer-week-knop"
+              data-export-url="/api/exporteer-week"
+            >
+              Goedgekeurde bonnen van deze week exporteren
+            </button>
+          )}
+          <a class="knop knop-primair" href="/bonnen/nieuw">+ Nieuwe werkbon</a>
+        </div>
+      )
+    }
+  </header>
+
+  {actief?.rol === 'eigenaar' && <div id="export-melding" class="melding" role="status" hidden></div>}
+  {wachtendMelding && <div class="melding melding-info" role="status">{wachtendMelding}</div>}
+
+  {
+    !actief ? (
+      <div class="kaart">
+        <div class="leeg">
+          <strong>Nog geen bedrijf gekoppeld</strong>
+          Je account is nog niet aan een bedrijf gekoppeld. Vraag een eigenaar om je toe te voegen.
+        </div>
+      </div>
+    ) : (
+      <>
+        {fout && <div class="melding melding-fout" role="alert">{fout}</div>}
+
+        <section class="statistieken" aria-label="Samenvatting">
+          <div class="stat">
+            <div class="stat-label"><span class="stat-stip"></span>Totaal</div>
+            <div class="stat-waarde">{tellingen.totaal}</div>
+          </div>
+          <div class="stat">
+            <div class="stat-label"><span class="stat-stip"></span>Concept</div>
+            <div class="stat-waarde">{tellingen.concept}</div>
+          </div>
+          <div class="stat">
+            <div class="stat-label"><span class="stat-stip blauw"></span>Ingediend</div>
+            <div class="stat-waarde">{tellingen.ingediend}</div>
+          </div>
+          <div class="stat">
+            <div class="stat-label"><span class="stat-stip groen"></span>Goedgekeurd</div>
+            <div class="stat-waarde">{tellingen.goedgekeurd}</div>
+          </div>
+          <div class="stat">
+            <div class="stat-label"><span class="stat-stip amber"></span>Gefactureerd</div>
+            <div class="stat-waarde">{tellingen.gefactureerd}</div>
+          </div>
+          <div class="stat">
+            <div class="stat-label"><span class="stat-stip rood"></span>Afgewezen</div>
+            <div class="stat-waarde">{tellingen.afgewezen}</div>
+          </div>
+        </section>
+
+        <nav class="filters" aria-label="Filter op status">
+          <a class="filter" href="/bonnen" aria-current={actiefFilter === null ? 'true' : undefined}>
+            Alle <span class="filter-teller">{tellingen.totaal}</span>
+          </a>
+          {STATUS_VOLGORDE.map((status) => (
+            <a
+              class="filter"
+              href={`/bonnen?status=${status}`}
+              aria-current={actiefFilter === status ? 'true' : undefined}
+            >
+              {STATUS_LABEL[status]} <span class="filter-teller">{tellingen[status]}</span>
+            </a>
+          ))}
+        </nav>
+
+        <section class="kaart" aria-label="Werkbonnen">
+          <div
+            class="wachtende-bonnen"
+            data-wachtende-lijst
+            data-user-id={user.id}
+            data-bedrijf-id={actief.bedrijf_id}
+            data-toon={actiefFilter === null ? 'true' : 'false'}
+            hidden
+          >
+            <div class="kaart-kop">
+              <div>
+                <h2>Nog niet verstuurd</h2>
+                <p>Deze bonnen staan lokaal en worden automatisch verstuurd zodra er verbinding is.</p>
+              </div>
+            </div>
+            <div class="tabel-wrap">
+              <table class="tabel" aria-label="Nog niet verstuurde werkbonnen">
+                <thead>
+                  <tr>
+                    <th>Klant</th>
+                    <th>Status</th>
+                    <th>Monteur</th>
+                    <th>Aangemaakt</th>
+                    <th><span class="sr-only">Openen</span></th>
+                  </tr>
+                </thead>
+                <tbody data-wachtende-rijen></tbody>
+              </table>
+            </div>
+          </div>
+          {bonnen.length === 0 ? (
+            <div class="leeg">
+              <strong>Geen bonnen gevonden</strong>
+              {actiefFilter ? 'Er zijn geen bonnen met deze status.' : 'Maak je eerste werkbon aan om te beginnen.'}
+            </div>
+          ) : (
+            <div class="tabel-wrap">
+              <table class="tabel">
+                <thead>
+                  <tr>
+                    <th>Klant</th>
+                    <th>Status</th>
+                    <th>Monteur</th>
+                    <th>Aangemaakt</th>
+                    <th><span class="sr-only">Openen</span></th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {bonnen.map((bon) => (
+                    <tr>
+                      <td>
+                        <a class="klant-cel" href={`/bonnen/${bon.id}`}>{bon.klant}</a>
+                        <span class="cel-sub">{bon.omschrijving || 'Geen omschrijving'}</span>
+                      </td>
+                      <td>
+                        <span class={`badge badge-${STATUS_KLEUR[bon.status]}`}>{STATUS_LABEL[bon.status]}</span>
+                      </td>
+                      <td>{namen.get(bon.aangemaakt_door) ?? 'Onbekend'}</td>
+                      <td class="mono">{datumKort(bon.aangemaakt_op)}</td>
+                      <td>
+                        <a class="knop knop-secundair knop-klein" href={`/bonnen/${bon.id}`}>
+                          Bekijk <span aria-hidden="true">→</span>
+                        </a>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+          {!fout && filterTotaal > 0 && (
+            <nav class="paginering" aria-label="Paginering">
+              <span class="paginering-info">
+                Pagina {pagina} van {totaalPaginas} · {filterTotaal} bonnen
+              </span>
+              <div class="paginering-knoppen">
+                {pagina > 1 ? (
+                  <a class="knop knop-secundair knop-klein" href={paginaHref(pagina - 1)} rel="prev">
+                    <span aria-hidden="true">←</span> Vorige
+                  </a>
+                ) : (
+                  <span class="knop knop-secundair knop-klein paginering-uit" aria-disabled="true">
+                    <span aria-hidden="true">←</span> Vorige
+                  </span>
+                )}
+                {pagina < totaalPaginas ? (
+                  <a class="knop knop-secundair knop-klein" href={paginaHref(pagina + 1)} rel="next">
+                    Volgende <span aria-hidden="true">→</span>
+                  </a>
+                ) : (
+                  <span class="knop knop-secundair knop-klein paginering-uit" aria-disabled="true">
+                    Volgende <span aria-hidden="true">→</span>
+                  </span>
+                )}
+              </div>
+            </nav>
+          )}
+        </section>
+      </>
+    )
+  }
+</AppLayout>
+
+<script>
+  const knop = document.querySelector<HTMLButtonElement>('#exporteer-week-knop');
+  const melding = document.querySelector<HTMLElement>('#export-melding');
+  const knopTekst = 'Goedgekeurde bonnen van deze week exporteren';
+  const succesTekst = 'De bonnen van deze week zijn geëxporteerd en op gefactureerd gezet.';
+  const opslagSleutel = 'werkbon-export-melding';
+
+  function toonMelding(tekst: string, soort: 'ok' | 'fout') {
+    if (!melding) return;
+    melding.textContent = tekst;
+    melding.className = `melding ${soort === 'ok' ? 'melding-ok' : 'melding-fout'}`;
+    melding.setAttribute('role', soort === 'ok' ? 'status' : 'alert');
+    melding.hidden = false;
+  }
+
+  if (knop && melding) {
+    const bewaardeMelding = sessionStorage.getItem(opslagSleutel);
+    if (bewaardeMelding) {
+      toonMelding(bewaardeMelding, 'ok');
+      sessionStorage.removeItem(opslagSleutel);
+    }
+
+    knop.addEventListener('click', async () => {
+      if (knop.disabled) return;
+      knop.disabled = true;
+      knop.textContent = 'Bezig met exporteren…';
+      melding.hidden = true;
+
+      try {
+        const response = await fetch(knop.dataset.exportUrl ?? '/api/exporteer-week', { method: 'POST' });
+        if (response.status === 200) {
+          const blob = await response.blob();
+          const naamMatch = /filename="([^"]+)"/.exec(response.headers.get('content-disposition') ?? '');
+          const naam = naamMatch?.[1] ?? 'werkbonnen-week.csv';
+          const objectUrl = URL.createObjectURL(blob);
+          const link = document.createElement('a');
+          link.href = objectUrl;
+          link.download = naam;
+          document.body.append(link);
+          link.click();
+          link.remove();
+          setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
+          sessionStorage.setItem(opslagSleutel, succesTekst);
+          setTimeout(() => window.location.reload(), 100);
+          return;
+        }
+
+        if (response.status === 409) {
+          toonMelding('Er zijn geen goedgekeurde bonnen van deze week om te exporteren.', 'fout');
+        } else if (response.status === 403) {
+          toonMelding('Alleen een eigenaar kan de bonnen van de week exporteren.', 'fout');
+        } else {
+          toonMelding('De export is niet afgerond. Ververs de pagina om de status te controleren.', 'fout');
+        }
+      } catch {
+        toonMelding('De export is niet afgerond. Ververs de pagina om de status te controleren.', 'fout');
+      }
+
+      knop.disabled = false;
+      knop.textContent = knopTekst;
+    });
+  }
+</script>
+
+<script>
+  import { lijstWachtende } from '../lib/offline';
+
+  const lijst = document.querySelector<HTMLElement>('[data-wachtende-lijst]');
+  if (lijst && lijst.dataset.toon === 'true') {
+    const userId = lijst.dataset.userId ?? '';
+    const bedrijfId = lijst.dataset.bedrijfId ?? '';
+    const rijen = lijst.querySelector<HTMLElement>('[data-wachtende-rijen]');
+    const datumKort = new Intl.DateTimeFormat('nl-NL', { day: '2-digit', month: 'short', year: 'numeric' });
+
+    const maakCel = (tekst: string, klasse?: string): HTMLTableCellElement => {
+      const cel = document.createElement('td');
+      cel.textContent = tekst;
+      if (klasse) cel.className = klasse;
+      return cel;
+    };
+
+    const toon = async () => {
+      if (!rijen) return;
+      let bonnen;
+      try {
+        bonnen = await lijstWachtende(userId, bedrijfId);
+      } catch {
+        return;
+      }
+
+      rijen.replaceChildren();
+      if (bonnen.length === 0) {
+        lijst.hidden = true;
+        return;
+      }
+
+      for (const bon of bonnen) {
+        const rij = document.createElement('tr');
+
+        const klantCel = document.createElement('td');
+        const klant = document.createElement('strong');
+        klant.textContent = bon.klant;
+        const sub = document.createElement('span');
+        sub.className = 'cel-sub';
+        sub.textContent = bon.fout ?? (bon.omschrijving || 'Geen omschrijving');
+        klantCel.append(klant, sub);
+        rij.append(klantCel);
+
+        const statusCel = document.createElement('td');
+        const badge = document.createElement('span');
+        badge.className = 'badge badge-amber';
+        badge.textContent = 'Nog niet verstuurd';
+        statusCel.append(badge);
+        rij.append(statusCel);
+
+        rij.append(maakCel('Jij'));
+        rij.append(maakCel(datumKort.format(new Date(bon.aangemaakt_op)), 'mono'));
+        rij.append(maakCel(bon.fout ? 'Niet geaccepteerd' : 'Wacht op verbinding', 'klein muted'));
+
+        rijen.append(rij);
+      }
+
+      lijst.hidden = false;
+    };
+
+    window.addEventListener('werkbon-wachtrij', () => void toon());
+    void toon();
+  }
+</script>

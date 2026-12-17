@@ -1,0 +1,32 @@
+=== Stap 4: README-onboarding in 15 minuten ===
+Datum: 2026-12-17
+
+Methode: schone tijdelijke git-clone van branch stap-12-opzetten, zonder .env en zonder node_modules. Supabase eerst gestopt. Alleen de stappen uit README.md gevolgd.
+
+--- Eerste run (README vóór fix) ---
+- npm install: 4s
+- npx supabase start: 33s (eerste keer; Supabase-images aanwezig/gedownload)
+- .env gevuld volgens README, npx supabase db reset: gelukt
+- npm run dev: server luisterde op http://localhost:4321 (IPv6 ::1)
+- GET http://127.0.0.1:4321/login zoals in README: HTTP 000, connection refused
+- Zelfde app via http://localhost:4321/login: HTTP 200; inloggen en GET /bonnen: HTTP 200
+
+Gevonden README-fout: de opdracht `npm run dev` bond alleen aan ::1, terwijl de README http://127.0.0.1:4321 noemde.
+
+--- README-fix ---
+Commando in README gewijzigd naar:
+npm run dev -- --host 127.0.0.1 --port 4321   # http://127.0.0.1:4321
+
+--- Tweede run (README na fix, opnieuw schoon) ---
+Start: 2026-12-17 09:40:33 UTC
+- npm install: 4s, exit 0
+- npx supabase start: 18s, exit 0
+- .env gevuld volgens README; npx supabase db reset: exit 0
+- npm run dev -- --host 127.0.0.1 --port 4321: gestart
+- GET http://127.0.0.1:4321/login: HTTP 200 om 09:41:16 UTC
+- Inloggen als monteur-b@werkbon.test: cookie aanwezig
+- GET http://127.0.0.1:4321/bonnen: HTTP 200, met "Installatiebedrijf Beta", "Jouw rol: Monteur" en "Totaal"
+- Playwright-login en screenshot: docs/bewijs/33-onboarding-ingelogd.png
+Totale tijd van npm install tot ingelogde /bonnen: 43 seconden (ruim onder 15 minuten).
+
+Omgeving: Node 24+, npm en Docker aanwezig; Supabase-images lokaal aanwezig (tweede run) dan wel gedownload (eerste run, 33s).

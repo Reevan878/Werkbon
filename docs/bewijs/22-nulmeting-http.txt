@@ -1,0 +1,59 @@
+{
+  "datum": "2026-12-16T13:33:05.733Z",
+  "url": "http://127.0.0.1:4324/bonnen",
+  "commit": "HEAD (baseline werkmap zonder wijzigingen)",
+  "gebruiker": "planner-a@werkbon.test",
+  "data": "50.000 bonnen in bedrijf A, 100 in bedrijf B; na ANALYZE",
+  "runs": [
+    {
+      "run": 1,
+      "ttfb_ms": 118.7,
+      "domcontentloaded_ms": 287.6,
+      "load_ms": 287.7,
+      "response_bytes": 509984,
+      "decoded_bytes": 509684,
+      "zichtbare_rijen": 1000,
+      "stat_totaal": "1000"
+    },
+    {
+      "run": 2,
+      "ttfb_ms": 112.2,
+      "domcontentloaded_ms": 206.7,
+      "load_ms": 206.9,
+      "response_bytes": 509984,
+      "decoded_bytes": 509684,
+      "zichtbare_rijen": 1000,
+      "stat_totaal": "1000"
+    },
+    {
+      "run": 3,
+      "ttfb_ms": 93.4,
+      "domcontentloaded_ms": 237.3,
+      "load_ms": 237.4,
+      "response_bytes": 509984,
+      "decoded_bytes": 509684,
+      "zichtbare_rijen": 1000,
+      "stat_totaal": "1000"
+    },
+    {
+      "run": 4,
+      "ttfb_ms": 92.3,
+      "domcontentloaded_ms": 242.6,
+      "load_ms": 242.7,
+      "response_bytes": 509984,
+      "decoded_bytes": 509684,
+      "zichtbare_rijen": 1000,
+      "stat_totaal": "1000"
+    },
+    {
+      "run": 5,
+      "ttfb_ms": 122.2,
+      "domcontentloaded_ms": 275.4,
+      "load_ms": 275.4,
+      "response_bytes": 509984,
+      "decoded_bytes": 509684,
+      "zichtbare_rijen": 1000,
+      "stat_totaal": "1000"
+    }
+  ]
+}

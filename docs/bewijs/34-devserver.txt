@@ -1,0 +1,7 @@
+=== Stap 5: dev-server en ingelogde controle ===
+Datum: 2026-12-17, controle om 09:44:24 UTC
+Commando: npm run dev -- --host 127.0.0.1 --port 4321
+GET http://127.0.0.1:4321/login -> HTTP 200
+Inloggen monteur-b@werkbon.test -> sessiecookie aanwezig
+GET http://127.0.0.1:4321/bonnen (ingelogd) -> HTTP 200; pagina bevat Installatiebedrijf Beta en Jouw rol: Monteur
+GET http://127.0.0.1:4321/src/pages/team.astro?raw -> HTTP 404 (dev-serverfix actief)

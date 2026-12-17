@@ -1,0 +1,68 @@
+=== Stap 3: dev-server ?raw — rood vóór fix, groen na fix ===
+Datum: 2026-12-17T09:33:54Z
+
+--- ROOD: npx playwright test tests/e2e/beveiliging-devserver.spec.ts (vóór astro.config.mjs) ---
+
+Running 1 test using 1 worker
+
+  ✘  1 [chromium] › tests/e2e/beveiliging-devserver.spec.ts:4:1 › dev-server geeft geen ruwe broncode via ?raw (29ms)
+
+
+  1) [chromium] › tests/e2e/beveiliging-devserver.spec.ts:4:1 › dev-server geeft geen ruwe broncode via ?raw 
+
+    Error: /src/pages/team.astro?raw
+
+    expect(received).toBe(expected) // Object.is equality
+
+    Expected: 404
+    Received: 200
+
+       8 |   for (const pad of paden) {
+       9 |     const response = await request.get(pad);
+    > 10 |     expect(response.status(), pad).toBe(404);
+         |                                    ^
+      11 |     expect(await response.text(), pad).not.toContain('import AppLayout');
+      12 |   }
+      13 | });
+        at /Users/reevanabdulahad/.local/share/opencode/worktree/eed9ee41b34f56f2fd9f9ae44a3049a2d0199396/stap-12-opzetten/tests/e2e/beveiliging-devserver.spec.ts:10:36
+
+    Error Context: test-results/beveiliging-devserver-dev--11aae--geen-ruwe-broncode-via-raw-chromium/error-context.md
+
+    attachment #2: trace (application/zip) ─────────────────────────────────────────────────────────
+    test-results/beveiliging-devserver-dev--11aae--geen-ruwe-broncode-via-raw-chromium/trace.zip
+    Usage:
+
+        npx playwright show-trace test-results/beveiliging-devserver-dev--11aae--geen-ruwe-broncode-via-raw-chromium/trace.zip
+
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+  1 failed
+    [chromium] › tests/e2e/beveiliging-devserver.spec.ts:4:1 › dev-server geeft geen ruwe broncode via ?raw 
+
+--- GROEN: npx playwright test tests/e2e/beveiliging-devserver.spec.ts (na fix) ---
+
+Running 1 test using 1 worker
+
+  ✓  1 [chromium] › tests/e2e/beveiliging-devserver.spec.ts:4:1 › dev-server geeft geen ruwe broncode via ?raw (19ms)
+
+  1 passed (2.5s)
+
+--- VOLLEDIGE SUITE: npx supabase db reset && npm test ---
+Files=10, Tests=415,  0 wallclock secs ( 0.04 usr  0.04 sys +  0.05 cusr  0.06 csys =  0.19 CPU)
+Result: PASS
+  23 passed (21.0s)
+ℹ tests 4
+ℹ pass 4
+ℹ fail 0
+  2 passed (5.7s)
+
+--- CONTROLE: npm run check ---
+- 0 errors
+- 0 warnings
+- 0 hints
+
+
+--- BOUW: npm run build ---
+10:33:43 [build] Rearranging server assets...
+10:33:43 [build] Server built in 650ms
+10:33:43 [build] Complete!

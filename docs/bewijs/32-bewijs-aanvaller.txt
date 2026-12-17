@@ -1,0 +1,31 @@
+=== Bewijs stap 2: monteur B leest bedrijf A op branch bewijs/aanvaller-werkt ===
+Datum: 2026-12-17T09:30:43Z
+Branch: bewijs/aanvaller-werkt @ 7bacce8
+
+Commando:
+curl -sS -i -H "apikey: $ANON" -H "Authorization: Bearer $TOKEN" -H 'Prefer: count=exact' "$API/rest/v1/werkbonnen?select=id,bedrijf_id,klant,status,aangemaakt_door&bedrijf_id=eq.11111111-1111-4111-8111-111111111111&limit=2"
+
+Antwoord:
+HTTP/1.1 206 Partial Content
+Content-Type: application/json; charset=utf-8
+Content-Length: 416
+Connection: keep-alive
+Date: Thu, 17 Dec 2026 09:30:43 GMT
+Server: postgrest/16.7
+Content-Range: 0-1/100
+Content-Location: /werkbonnen?bedrijf_id=eq.11111111-1111-4111-8111-111111111111&limit=2&select=id%2Cbedrijf_id%2Cklant%2Cstatus%2Caangemaakt_door
+Content-Profile: public
+Preference-Applied: count=exact
+Vary: Accept, Prefer, Range
+Access-Control-Allow-Origin: *
+X-Kong-Upstream-Latency: 27
+X-Kong-Proxy-Latency: 1
+Via: kong/2.8.1
+
+[{"id":"26c6d7bd-dc66-4c37-84db-594de8315e7f","bedrijf_id":"11111111-1111-4111-8111-111111111111","klant":"Restaurant Zout A-100","status":"concept","aangemaakt_door":"cccccccc-0000-4000-8000-000000000001"}, 
+ {"id":"82e21205-705a-49c5-a961-7486a231283c","bedrijf_id":"11111111-1111-4111-8111-111111111111","klant":"Kapsalon Mila A-099","status":"afgewezen","aangemaakt_door":"aaaaaaaa-0000-4000-8000-000000000001"}]
+
+Controle: policy die dit opent:
+7bacce8 Bewijs: open tijdelijk werkbonnen voor authenticated
+ supabase/migrations/202612170099_bewijs_open_policy.sql | 7 +++++++
+ 1 file changed, 7 insertions(+)

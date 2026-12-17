@@ -1,0 +1,185 @@
+---
+import AppLayout from '../../layouts/AppLayout.astro';
+import { foutmelding } from '../../lib/toegang';
+
+const actief = Astro.locals.actiefBedrijf;
+const user = Astro.locals.user!;
+if (!actief) return Astro.redirect('/bonnen', 303);
+
+let fout = '';
+let klant = '';
+let omschrijving = '';
+
+if (Astro.request.method === 'POST') {
+  const form = await Astro.request.formData();
+  klant = String(form.get('klant') ?? '').trim();
+  omschrijving = String(form.get('omschrijving') ?? '');
+
+  if (!klant) {
+    fout = 'Vul een klant in.';
+  } else {
+    const { data, error } = await Astro.locals.supabase.rpc('maak_werkbon', {
+      p_bedrijf_id: actief.bedrijf_id,
+      p_klant: klant,
+      p_omschrijving: omschrijving,
+    });
+
+    if (error || !data) {
+      fout = foutmelding(error);
+    } else {
+      return Astro.redirect(`/bonnen/${data}?bericht=nieuw`, 303);
+    }
+  }
+}
+---
+
+<AppLayout titel="Nieuwe werkbon" actief="nieuw">
+  <a class="terug" href="/bonnen"><span aria-hidden="true">←</span> Terug naar werkbonnen</a>
+
+  <header class="pagina-kop">
+    <div>
+      <p class="eyebrow">{actief.bedrijf_naam}</p>
+      <h1>Nieuwe werkbon</h1>
+      <p class="kop-sub">Leg de klant en de werkzaamheden vast. De bon start als concept; je kunt hem daarna controleren en inleveren.</p>
+    </div>
+  </header>
+
+  <div class="twee-kolommen">
+    <section class="kaart">
+      <div class="kaart-kop">
+        <div>
+          <h2>Bon-gegevens</h2>
+          <p>Deze gegevens komen op de werkbon te staan.</p>
+        </div>
+      </div>
+      <div class="kaart-inhoud">
+        {fout && <div class="melding melding-fout" role="alert">{fout}</div>}
+        <div class="melding melding-fout" role="alert" data-lokale-fout hidden></div>
+
+        <form
+          method="post"
+          class="form-grid"
+          data-nieuw-form
+          data-user-id={user.id}
+          data-bedrijf-id={actief.bedrijf_id}
+        >
+          <div class="veld">
+            <label for="klant">Klant</label>
+            <input id="klant" name="klant" type="text" required maxlength="160" value={klant} placeholder="Bijv. Bakkerij De Vries" />
+            <span class="veld-hint">De naam zoals die op de bon moet staan.</span>
+          </div>
+          <div class="veld">
+            <label for="omschrijving">Omschrijving van de werkzaamheden</label>
+            <textarea id="omschrijving" name="omschrijving" maxlength="4000" placeholder="Wat heb je gedaan of wat moet er nog gebeuren?">{omschrijving}</textarea>
+          </div>
+          <div class="form-acties">
+            <button type="submit" class="knop knop-primair">Opslaan als concept</button>
+            <a class="knop knop-secundair" href="/bonnen">Annuleren</a>
+          </div>
+        </form>
+      </div>
+    </section>
+
+    <aside class="kaart kaart-inhoud" aria-label="Zo werkt het">
+      <h2>Zo werkt het</h2>
+      <div class="meta-lijst" style="margin-top: 14px;">
+        <div class="meta-rij">
+          <dt>1. Vastleggen</dt>
+          <dd>Concept</dd>
+        </div>
+        <div class="meta-rij">
+          <dt>2. Inleveren</dt>
+          <dd>Ingediend</dd>
+        </div>
+        <div class="meta-rij">
+          <dt>3. Planner beoordeelt</dt>
+          <dd>Goedgekeurd of afgewezen</dd>
+        </div>
+      </div>
+      <p class="klein muted" style="margin-top: 14px;">
+        Een afgewezen bon kun je aanpassen en opnieuw inleveren. Alleen de auteur kan de inhoud van een concept wijzigen.
+      </p>
+    </aside>
+  </div>
+
+  <script>
+    import {
+      bewaarWachtende,
+      nieuwWerkbonId,
+      verstuurBon,
+      type WachtendeWerkbon,
+    } from '../../lib/offline';
+
+    const form = document.querySelector<HTMLFormElement>('[data-nieuw-form]');
+    const foutBox = document.querySelector<HTMLElement>('[data-lokale-fout]');
+
+    if (form) {
+      const userId = form.dataset.userId ?? '';
+      const bedrijfId = form.dataset.bedrijfId ?? '';
+      const knop = form.querySelector<HTMLButtonElement>('button[type="submit"]');
+      const knopTekst = 'Opslaan als concept';
+
+      form.addEventListener('submit', async (event) => {
+        event.preventDefault();
+        if (!form.reportValidity() || knop?.disabled) return;
+
+        if (foutBox) {
+          foutBox.hidden = true;
+          foutBox.className = 'melding melding-fout';
+          foutBox.setAttribute('role', 'alert');
+        }
+        if (knop) {
+          knop.disabled = true;
+          knop.textContent = 'Bezig met opslaan…';
+        }
+
+        const data = new FormData(form);
+        const bon: WachtendeWerkbon = {
+          id: nieuwWerkbonId(),
+          bedrijf_id: bedrijfId,
+          user_id: userId,
+          klant: String(data.get('klant') ?? '').trim(),
+          omschrijving: String(data.get('omschrijving') ?? ''),
+          aangemaakt_op: new Date().toISOString(),
+        };
+
+        try {
+          await bewaarWachtende(bon);
+          const resultaat = await verstuurBon(bon);
+
+          if (resultaat.verstuurd) {
+            window.location.assign(`/bonnen/${resultaat.id}?bericht=nieuw`);
+            return;
+          }
+
+          const offline = !navigator.onLine;
+          const heeftServiceWorker = 'serviceWorker' in navigator && Boolean(navigator.serviceWorker.controller);
+          if (!offline || heeftServiceWorker) {
+            window.location.assign('/bonnen?bericht=wachtend');
+            return;
+          }
+
+          if (foutBox) {
+            foutBox.className = 'melding melding-info';
+            foutBox.setAttribute('role', 'status');
+            foutBox.textContent =
+              'De werkbon is lokaal opgeslagen. Hij staat als “Nog niet verstuurd” en wordt verstuurd zodra er verbinding is.';
+            foutBox.hidden = false;
+          }
+          if (knop) knop.textContent = 'Lokaal opgeslagen';
+        } catch {
+          if (foutBox) {
+            foutBox.className = 'melding melding-fout';
+            foutBox.setAttribute('role', 'alert');
+            foutBox.textContent = 'De werkbon kon niet lokaal worden opgeslagen. Probeer het opnieuw.';
+            foutBox.hidden = false;
+          }
+          if (knop) {
+            knop.disabled = false;
+            knop.textContent = knopTekst;
+          }
+        }
+      });
+    }
+  </script>
+</AppLayout>

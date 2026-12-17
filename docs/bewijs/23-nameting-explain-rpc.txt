@@ -1,0 +1,29 @@
+BEGIN
+SET
+SET
+--- RPC-TELLINGEN (planner A) ---
+                                                             QUERY PLAN                                                              
+-------------------------------------------------------------------------------------------------------------------------------------
+ Function Scan on public.werkbon_status_tellingen  (cost=0.25..10.25 rows=1000 width=12) (actual time=13.721..13.722 rows=5 loops=1)
+   Output: status, aantal
+   Function Call: werkbon_status_tellingen('11111111-1111-4111-8111-111111111111'::uuid)
+   Buffers: shared hit=2207 dirtied=5
+ Query Identifier: 6718838291924482945
+ Planning Time: 0.044 ms
+ Execution Time: 13.775 ms
+(7 rows)
+
+--- RPC-TELLINGEN (monteur A) ---
+SET
+                                                            QUERY PLAN                                                             
+-----------------------------------------------------------------------------------------------------------------------------------
+ Function Scan on public.werkbon_status_tellingen  (cost=0.25..10.25 rows=1000 width=12) (actual time=4.215..4.216 rows=5 loops=1)
+   Output: status, aantal
+   Function Call: werkbon_status_tellingen('11111111-1111-4111-8111-111111111111'::uuid)
+   Buffers: shared hit=1452
+ Query Identifier: 6718838291924482945
+ Planning Time: 0.021 ms
+ Execution Time: 4.271 ms
+(7 rows)
+
+ROLLBACK

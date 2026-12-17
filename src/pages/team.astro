@@ -1,0 +1,213 @@
+---
+import AppLayout from '../layouts/AppLayout.astro';
+import { datumKort, foutmelding, ROL_LABEL, type Rol } from '../lib/toegang';
+
+const actief = Astro.locals.actiefBedrijf;
+const user = Astro.locals.user!;
+if (!actief) return Astro.redirect('/bonnen', 303);
+
+const isEigenaar = actief.rol === 'eigenaar';
+if (!isEigenaar) Astro.response.status = 403;
+
+const rollen: Rol[] = ['monteur', 'planner', 'eigenaar'];
+
+let fout = '';
+let email = '';
+
+interface LidRij {
+  user_id: string;
+  rol: Rol;
+  actief: boolean;
+  aangemaakt_op: string;
+}
+
+let leden: LidRij[] = [];
+let profielen = new Map<string, { naam: string; email: string }>();
+
+async function laadLeden() {
+  if (!isEigenaar || !actief) return;
+  const { data } = await Astro.locals.supabase
+    .from('lidmaatschappen')
+    .select('user_id, rol, actief, aangemaakt_op')
+    .eq('bedrijf_id', actief.bedrijf_id)
+    .order('aangemaakt_op', { ascending: true });
+
+  leden = (data ?? []) as LidRij[];
+  const ids = leden.map((l) => l.user_id);
+  if (ids.length > 0) {
+    const { data: p } = await Astro.locals.supabase.from('profielen').select('id, naam, email').in('id', ids);
+    profielen = new Map(((p ?? []) as { id: string; naam: string; email: string }[]).map((row) => [row.id, { naam: row.naam, email: row.email }]));
+  }
+}
+
+if (Astro.request.method === 'POST' && isEigenaar) {
+  const form = await Astro.request.formData();
+  const actie = String(form.get('actie') ?? '');
+
+  if (actie === 'toevoegen') {
+    email = String(form.get('email') ?? '').trim();
+    const rol = String(form.get('rol') ?? '') as Rol;
+
+    if (!email) {
+      fout = 'Vul een e-mailadres in.';
+    } else if (!rollen.includes(rol)) {
+      fout = 'Kies een geldige rol.';
+    } else {
+      const { error } = await Astro.locals.supabase.rpc('voeg_lid_toe', {
+        p_bedrijf_id: actief.bedrijf_id,
+        p_email: email,
+        p_rol: rol,
+      });
+      if (error) fout = foutmelding(error);
+      else return Astro.redirect('/team?bericht=toegevoegd', 303);
+    }
+  } else if (actie === 'wijzig') {
+    const userId = String(form.get('user_id') ?? '');
+    const rol = String(form.get('rol') ?? '') as Rol;
+    const isActief = form.get('actief') === 'on';
+
+    if (!rollen.includes(rol)) {
+      fout = 'Kies een geldige rol.';
+    } else {
+      const { error } = await Astro.locals.supabase.rpc('wijzig_lid', {
+        p_bedrijf_id: actief.bedrijf_id,
+        p_user_id: userId,
+        p_rol: rol,
+        p_actief: isActief,
+      });
+      if (error) fout = foutmelding(error);
+      else return Astro.redirect('/team?bericht=gewijzigd', 303);
+    }
+  } else {
+    fout = 'Onbekende actie.';
+  }
+}
+
+await laadLeden();
+
+const berichten: Record<string, string> = {
+  toegevoegd: 'Lid toegevoegd of opnieuw geactiveerd.',
+  gewijzigd: 'Lidmaatschap bijgewerkt.',
+};
+const bericht = berichten[Astro.url.searchParams.get('bericht') ?? ''] ?? '';
+
+function initialen(naam: string): string {
+  return naam
+    .split(/\s+/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((deel) => deel[0]?.toUpperCase() ?? '')
+    .join('');
+}
+
+leden = [...leden].sort((a, b) => {
+  if (a.actief !== b.actief) return a.actief ? -1 : 1;
+  const orde: Record<Rol, number> = { eigenaar: 0, planner: 1, monteur: 2 };
+  return orde[a.rol] - orde[b.rol];
+});
+---
+
+<AppLayout titel="Team" actief="team">
+  <header class="pagina-kop">
+    <div>
+      <p class="eyebrow">{actief.bedrijf_naam}</p>
+      <h1>Team en toegang</h1>
+      <p class="kop-sub">Beheer wie toegang heeft tot {actief.bedrijf_naam}. Leden van een ander bedrijf blijven buiten beeld.</p>
+    </div>
+  </header>
+
+  {
+    !isEigenaar ? (
+      <div class="kaart">
+        <div class="leeg">
+          <strong>Alleen voor eigenaren</strong>
+          Alleen een eigenaar van dit bedrijf kan leden bekijken en beheren.
+        </div>
+      </div>
+    ) : (
+      <>
+        {bericht && <div class="melding melding-ok" role="status">{bericht}</div>}
+        {fout && <div class="melding melding-fout" role="alert">{fout}</div>}
+
+        <div class="twee-kolommen">
+          <section class="kaart" aria-label="Leden">
+            <div class="kaart-kop">
+              <div>
+                <h2>Leden van dit bedrijf</h2>
+                <p>{leden.filter((l) => l.actief).length} actief · {leden.length} totaal</p>
+              </div>
+            </div>
+            <div class="team-lijst">
+              {leden.map((lid) => {
+                const profiel = profielen.get(lid.user_id);
+                const naam = profiel?.naam ?? 'Onbekend';
+                return (
+                  <div class="team-rij" style={lid.actief ? undefined : 'opacity: 0.62;'}>
+                    <div class="team-persoon">
+                      <span class="avatar" aria-hidden="true">{initialen(naam) || 'G'}</span>
+                      <div>
+                        <div class="team-naam">
+                          {naam}
+                          {lid.user_id === user.id && <span class="badge badge-blauw" style="margin-left: 6px;">Jij</span>}
+                          {!lid.actief && <span class="badge badge-neutraal" style="margin-left: 6px;">Inactief</span>}
+                        </div>
+                        <div class="team-email">{profiel?.email ?? '—'} · sinds {datumKort(lid.aangemaakt_op)}</div>
+                      </div>
+                    </div>
+                    <form method="post" class="team-actie">
+                      <input type="hidden" name="actie" value="wijzig" />
+                      <input type="hidden" name="user_id" value={lid.user_id} />
+                      <label class="sr-only" for={`rol-${lid.user_id}`}>Rol van {naam}</label>
+                      <select id={`rol-${lid.user_id}`} name="rol">
+                        {rollen.map((r) => (
+                          <option value={r} selected={r === lid.rol}>{ROL_LABEL[r]}</option>
+                        ))}
+                      </select>
+                      <label class="schakelaar">
+                        <input type="checkbox" name="actief" checked={lid.actief} /> Actief
+                      </label>
+                      <button type="submit" class="knop knop-secundair knop-klein">Bijwerken</button>
+                    </form>
+                  </div>
+                );
+              })}
+            </div>
+          </section>
+
+          <aside class="kaart" aria-label="Lid toevoegen">
+            <div class="kaart-kop">
+              <div>
+                <h2>Lid toevoegen</h2>
+                <p>Voeg een bestaand account toe aan dit bedrijf.</p>
+              </div>
+            </div>
+            <div class="kaart-inhoud">
+              <form method="post" class="form-grid">
+                <input type="hidden" name="actie" value="toevoegen" />
+                <div class="veld">
+                  <label for="email">E-mailadres</label>
+                  <input id="email" name="email" type="email" required value={email} placeholder="naam@bedrijf.nl" />
+                  <span class="veld-hint">Het account moet al bestaan. Een bestaand lid wordt opnieuw geactiveerd of van rol gewisseld.</span>
+                </div>
+                <div class="veld">
+                  <label for="rol">Rol</label>
+                  <select id="rol" name="rol">
+                    {rollen.map((r) => (
+                      <option value={r}>{ROL_LABEL[r]}</option>
+                    ))}
+                  </select>
+                </div>
+                <div class="form-acties">
+                  <button type="submit" class="knop knop-primair">Toevoegen</button>
+                </div>
+              </form>
+              <p class="klein muted" style="margin-top: 16px;">
+                Een monteur ziet alleen eigen bonnen. Een planner ziet en beoordeelt alle bonnen. Een eigenaar beheert daarnaast de leden.
+              </p>
+            </div>
+          </aside>
+        </div>
+      </>
+    )
+  }
+</AppLayout>

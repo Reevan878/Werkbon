@@ -184,7 +184,7 @@ npm run build              # productiebuild
 
 `npm test` draait achter elkaar `test:db`, `test:e2e` en `test:export`.
 
-Het aanvalsrapport staat in [docs/aanvalsrapport.md](docs/aanvalsrapport.md). De nieuwe test `tests/e2e/beveiliging-devserver.spec.ts` controleert dat de dev-server geen ruwe broncode via `?raw` geeft; de rode en groene run staan in [docs/bewijs/32-devserver-rood-groen.txt](docs/bewijs/32-devserver-rood-groen.txt).
+Het aanvalsrapport staat in [docs/aanvalsrapport.md](docs/aanvalsrapport.md); de demo van tien minuten staat in [docs/demo-10-minuten.md](docs/demo-10-minuten.md). De nieuwe test `tests/e2e/beveiliging-devserver.spec.ts` controleert dat de dev-server geen ruwe broncode via `?raw` geeft; de rode en groene run staan in [docs/bewijs/32-devserver-rood-groen.txt](docs/bewijs/32-devserver-rood-groen.txt).
 
 De negatieve controles in `tests/negatief/` laten zien dat de database en Storage ongeoorloofde acties echt weigeren. Zes tests falen daarom bewust: `negatieve-controle.spec.ts` (monteur keurt eigen bon goed via de API), `statusovergang-negatief.spec.ts` (planner factureert een concept direct), `foto-toegang-negatief.spec.ts` (planner B opent de foto van monteur A via het exacte Storage-pad), `export-week-negatief.spec.ts` (planner roept de service-role-only export-RPC aan), `conflict-negatief.spec.ts` (een oude app overschrijft een ingediende bon) en `offline-dubbel-negatief.spec.ts` (twee keer versturen geeft geen tweede bon). De normale suites draaien alleen `tests/e2e` en `tests/export`; de negatieve tests staan in een aparte Playwright-configuratie en worden nooit overgeslagen.
 

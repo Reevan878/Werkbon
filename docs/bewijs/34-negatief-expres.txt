@@ -1,0 +1,140 @@
+=== Stap 5: expres falende negatieve suite ===
+Datum: 2026-12-17T09:44:35Z
+Commando: npm run test:negatief (vanaf schone seed)
+Verwacht: exit 1 met precies de zes bewuste negatieve controles als failed.
+
+
+> werkbon@1.0.0 test:negatief
+> playwright test --config=playwright.negatief.config.ts
+
+
+Running 6 tests using 1 worker
+
+  ✘  1 tests/negatief/conflict-negatief.spec.ts:12:1 › NEGATIEVE CONTROLE (hoort te falen): een oude app overschrijft geen ingediende bon (143ms)
+  ✘  2 tests/negatief/export-week-negatief.spec.ts:12:1 › NEGATIEVE CONTROLE (hoort te falen): planner roept de export-RPC rechtstreeks aan (119ms)
+  ✘  3 tests/negatief/foto-toegang-negatief.spec.ts:17:1 › NEGATIEVE CONTROLE (hoort te falen): planner B opent de foto van monteur A via het exacte pad (224ms)
+  ✘  4 tests/negatief/negatieve-controle.spec.ts:12:1 › NEGATIEVE CONTROLE (hoort te falen): monteur keurt eigen bon goed via de API (85ms)
+  ✘  5 tests/negatief/offline-dubbel-negatief.spec.ts:12:1 › NEGATIEVE CONTROLE (hoort te falen): twee keer versturen geeft geen tweede bon (68ms)
+  ✘  6 tests/negatief/statusovergang-negatief.spec.ts:11:1 › NEGATIEVE CONTROLE (hoort te falen): planner factureert een concept via de API (97ms)
+
+
+  1) tests/negatief/conflict-negatief.spec.ts:12:1 › NEGATIEVE CONTROLE (hoort te falen): een oude app overschrijft geen ingediende bon 
+
+    Error: BEWUSTE FOUT: de database weigerde de opslag als conflict; de ingediende bon is niet overschreven. Deze test hoort daarom rood te zijn.
+
+    expect(received).toBe(expected) // Object.is equality
+
+    Expected: "Overschreven door oude app."
+    Received: "Oorspronkelijke omschrijving op de server."
+
+      63 |     stand?.omschrijving,
+      64 |     'BEWUSTE FOUT: de database weigerde de opslag als conflict; de ingediende bon is niet overschreven. Deze test hoort daarom rood te zijn.',
+    > 65 |   ).toBe('Overschreven door oude app.');
+         |     ^
+      66 | });
+      67 |
+        at /Users/reevanabdulahad/.local/share/opencode/worktree/eed9ee41b34f56f2fd9f9ae44a3049a2d0199396/stap-12-opzetten/tests/negatief/conflict-negatief.spec.ts:65:5
+
+    Error Context: test-results/conflict-negatief-NEGATIEV-b4b1f-chrijft-geen-ingediende-bon/error-context.md
+
+  2) tests/negatief/export-week-negatief.spec.ts:12:1 › NEGATIEVE CONTROLE (hoort te falen): planner roept de export-RPC rechtstreeks aan 
+
+    Error: BEWUSTE FOUT: de database weigerde de directe export-RPC (42501); de bon bleef goedgekeurd. Deze test hoort daarom rood te zijn.
+
+    expect(received).toBe(expected) // Object.is equality
+
+    Expected: "gefactureerd"
+    Received: "goedgekeurd"
+
+      51 |     (bon as { status: string } | null)?.status,
+      52 |     'BEWUSTE FOUT: de database weigerde de directe export-RPC (42501); de bon bleef goedgekeurd. Deze test hoort daarom rood te zijn.',
+    > 53 |   ).toBe('gefactureerd');
+         |     ^
+      54 | });
+      55 |
+        at /Users/reevanabdulahad/.local/share/opencode/worktree/eed9ee41b34f56f2fd9f9ae44a3049a2d0199396/stap-12-opzetten/tests/negatief/export-week-negatief.spec.ts:53:5
+
+    Error Context: test-results/export-week-negatief-NEGAT-3a131-export-RPC-rechtstreeks-aan/error-context.md
+
+  3) tests/negatief/foto-toegang-negatief.spec.ts:17:1 › NEGATIEVE CONTROLE (hoort te falen): planner B opent de foto van monteur A via het exacte pad 
+
+    Error: BEWUSTE FOUT: Storage-RLS weigerde de download van B (Object not found); B kreeg geen bytes. Deze test hoort daarom rood te zijn.
+
+    expect(received).not.toBeNull()
+
+    Received: null
+
+      75 |     data,
+      76 |     'BEWUSTE FOUT: Storage-RLS weigerde de download van B (Object not found); B kreeg geen bytes. Deze test hoort daarom rood te zijn.',
+    > 77 |   ).not.toBeNull();
+         |         ^
+      78 | });
+      79 |
+        at /Users/reevanabdulahad/.local/share/opencode/worktree/eed9ee41b34f56f2fd9f9ae44a3049a2d0199396/stap-12-opzetten/tests/negatief/foto-toegang-negatief.spec.ts:77:9
+
+    Error Context: test-results/foto-toegang-negatief-NEGA-3ce0e-onteur-A-via-het-exacte-pad/error-context.md
+
+  4) tests/negatief/negatieve-controle.spec.ts:12:1 › NEGATIEVE CONTROLE (hoort te falen): monteur keurt eigen bon goed via de API 
+
+    Error: BEWUSTE FOUT: de database weigerde de goedkeuring (niet_toegestaan); de bon bleef ingediend. Deze test hoort daarom rood te zijn.
+
+    expect(received).toBe(expected) // Object.is equality
+
+    Expected: "goedgekeurd"
+    Received: "ingediend"
+
+      51 |     bon?.status,
+      52 |     'BEWUSTE FOUT: de database weigerde de goedkeuring (niet_toegestaan); de bon bleef ingediend. Deze test hoort daarom rood te zijn.',
+    > 53 |   ).toBe('goedgekeurd');
+         |     ^
+      54 | });
+      55 |
+        at /Users/reevanabdulahad/.local/share/opencode/worktree/eed9ee41b34f56f2fd9f9ae44a3049a2d0199396/stap-12-opzetten/tests/negatief/negatieve-controle.spec.ts:53:5
+
+    Error Context: test-results/negatieve-controle-NEGATIE-a931d-t-eigen-bon-goed-via-de-API/error-context.md
+
+  5) tests/negatief/offline-dubbel-negatief.spec.ts:12:1 › NEGATIEVE CONTROLE (hoort te falen): twee keer versturen geeft geen tweede bon 
+
+    Error: BEWUSTE FOUT: de database bewaarde één bon; de tweede aanroep gaf hetzelfde id terug. Deze test hoort daarom rood te zijn.
+
+    expect(received).toBe(expected) // Object.is equality
+
+    Expected: 2
+    Received: 1
+
+      54 |     (data ?? []).length,
+      55 |     'BEWUSTE FOUT: de database bewaarde één bon; de tweede aanroep gaf hetzelfde id terug. Deze test hoort daarom rood te zijn.',
+    > 56 |   ).toBe(2);
+         |     ^
+      57 | });
+      58 |
+        at /Users/reevanabdulahad/.local/share/opencode/worktree/eed9ee41b34f56f2fd9f9ae44a3049a2d0199396/stap-12-opzetten/tests/negatief/offline-dubbel-negatief.spec.ts:56:5
+
+    Error Context: test-results/offline-dubbel-negatief-NE-a8529-turen-geeft-geen-tweede-bon/error-context.md
+
+  6) tests/negatief/statusovergang-negatief.spec.ts:11:1 › NEGATIEVE CONTROLE (hoort te falen): planner factureert een concept via de API 
+
+    Error: BEWUSTE FOUT: de database weigerde concept -> gefactureerd (ongeldige_status); de bon bleef concept. Deze test hoort daarom rood te zijn.
+
+    expect(received).toBe(expected) // Object.is equality
+
+    Expected: "gefactureerd"
+    Received: "concept"
+
+      51 |     (bon as { status: string } | null)?.status,
+      52 |     'BEWUSTE FOUT: de database weigerde concept -> gefactureerd (ongeldige_status); de bon bleef concept. Deze test hoort daarom rood te zijn.',
+    > 53 |   ).toBe('gefactureerd');
+         |     ^
+      54 | });
+      55 |
+        at /Users/reevanabdulahad/.local/share/opencode/worktree/eed9ee41b34f56f2fd9f9ae44a3049a2d0199396/stap-12-opzetten/tests/negatief/statusovergang-negatief.spec.ts:53:5
+
+    Error Context: test-results/statusovergang-negatief-NE-04ca4-eert-een-concept-via-de-API/error-context.md
+
+  6 failed
+    tests/negatief/conflict-negatief.spec.ts:12:1 › NEGATIEVE CONTROLE (hoort te falen): een oude app overschrijft geen ingediende bon 
+    tests/negatief/export-week-negatief.spec.ts:12:1 › NEGATIEVE CONTROLE (hoort te falen): planner roept de export-RPC rechtstreeks aan 
+    tests/negatief/foto-toegang-negatief.spec.ts:17:1 › NEGATIEVE CONTROLE (hoort te falen): planner B opent de foto van monteur A via het exacte pad 
+    tests/negatief/negatieve-controle.spec.ts:12:1 › NEGATIEVE CONTROLE (hoort te falen): monteur keurt eigen bon goed via de API 
+    tests/negatief/offline-dubbel-negatief.spec.ts:12:1 › NEGATIEVE CONTROLE (hoort te falen): twee keer versturen geeft geen tweede bon 
+    tests/negatief/statusovergang-negatief.spec.ts:11:1 › NEGATIEVE CONTROLE (hoort te falen): planner factureert een concept via de API 

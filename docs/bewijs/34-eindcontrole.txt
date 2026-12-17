@@ -1,0 +1,178 @@
+=== Stap 5: eindcontrole vanaf schone seed ===
+Datum: 2026-12-17T09:44:35Z
+Branch: stap-12-opzetten @ 3064d5e
+
+--- npx supabase db reset && npm test ---
+/tmp/step5-npmtest.log:Files=10, Tests=415,  1 wallclock secs ( 0.04 usr  0.03 sys +  0.06 cusr  0.04 csys =  0.17 CPU)
+/tmp/step5-npmtest.log:Result: PASS
+/tmp/step5-npmtest.log:  23 passed (21.0s)
+/tmp/step5-npmtest.log:ℹ tests 4
+/tmp/step5-npmtest.log:ℹ pass 4
+/tmp/step5-npmtest.log:ℹ fail 0
+/tmp/step5-npmtest.log:  2 passed (5.6s)
+/tmp/step5-reset-voor-test.log:Finished supabase db reset on branch stap-12-opzetten.
+
+--- volledige npm test-uitvoer (samengevat hierboven; ruwe log) ---
+
+> werkbon@1.0.0 test
+> npm run test:db && npm run test:e2e && npm run test:export
+
+
+> werkbon@1.0.0 test:db
+> supabase test db
+
+Target: local stack (127.0.0.1:56322)
+/Users/reevanabdulahad/.local/share/opencode/worktree/eed9ee41b34f56f2fd9f9ae44a3049a2d0199396/stap-12-opzetten/supabase/tests/001_toegangsmatrix.test.sql ..... ok
+/Users/reevanabdulahad/.local/share/opencode/worktree/eed9ee41b34f56f2fd9f9ae44a3049a2d0199396/stap-12-opzetten/supabase/tests/002_werkbonflow.test.sql ........ ok
+/Users/reevanabdulahad/.local/share/opencode/worktree/eed9ee41b34f56f2fd9f9ae44a3049a2d0199396/stap-12-opzetten/supabase/tests/003_tenantisolatie.test.sql ..... ok
+/Users/reevanabdulahad/.local/share/opencode/worktree/eed9ee41b34f56f2fd9f9ae44a3049a2d0199396/stap-12-opzetten/supabase/tests/004_rechtenmatrix.test.sql ...... ok
+/Users/reevanabdulahad/.local/share/opencode/worktree/eed9ee41b34f56f2fd9f9ae44a3049a2d0199396/stap-12-opzetten/supabase/tests/005_statusovergangen.test.sql ... ok
+/Users/reevanabdulahad/.local/share/opencode/worktree/eed9ee41b34f56f2fd9f9ae44a3049a2d0199396/stap-12-opzetten/supabase/tests/006_werkbon_fotos.test.sql ...... ok
+/Users/reevanabdulahad/.local/share/opencode/worktree/eed9ee41b34f56f2fd9f9ae44a3049a2d0199396/stap-12-opzetten/supabase/tests/007_werkbon_tellingen.test.sql .. ok
+/Users/reevanabdulahad/.local/share/opencode/worktree/eed9ee41b34f56f2fd9f9ae44a3049a2d0199396/stap-12-opzetten/supabase/tests/008_weekexport.test.sql ......... ok
+/Users/reevanabdulahad/.local/share/opencode/worktree/eed9ee41b34f56f2fd9f9ae44a3049a2d0199396/stap-12-opzetten/supabase/tests/009_werkbon_lokaal_id.test.sql .. ok
+/Users/reevanabdulahad/.local/share/opencode/worktree/eed9ee41b34f56f2fd9f9ae44a3049a2d0199396/stap-12-opzetten/supabase/tests/010_werkbon_conflict.test.sql ... ok
+All tests successful.
+Files=10, Tests=415,  1 wallclock secs ( 0.04 usr  0.03 sys +  0.06 cusr  0.04 csys =  0.17 CPU)
+Result: PASS
+
+> werkbon@1.0.0 test:e2e
+> playwright test
+
+
+Running 23 tests using 1 worker
+
+  ✓   1 [chromium] › tests/e2e/beveiliging-devserver.spec.ts:4:1 › dev-server geeft geen ruwe broncode via ?raw (20ms)
+  ✓   2 [chromium] › tests/e2e/conflicten.spec.ts:64:1 › alleen de app gewijzigd: opslaan met de actuele versie lukt (1.4s)
+  ✓   3 [chromium] › tests/e2e/conflicten.spec.ts:93:1 › alleen de server gewijzigd: een ingediende bon wordt niet overschreven door de oude app (625ms)
+  ✓   4 [chromium] › tests/e2e/conflicten.spec.ts:124:1 › allebei gewijzigd: conflict toont een melding, bewaart de serverstand en blokkeert blind opnieuw opslaan (695ms)
+  ✓   5 [chromium] › tests/e2e/fotos-ui.spec.ts:47:1 › monteur voegt via de bonpagina een foto toe, ziet hem en verwijdert hem (994ms)
+  ✓   6 [chromium] › tests/e2e/fotos-ui.spec.ts:82:1 › de bonpagina toont de serverfout bij een te grote of verkeerde foto (1.0s)
+  ✓   7 [chromium] › tests/e2e/fotos.spec.ts:63:1 › A kan een foto uploaden en B kan hem niet openen via het juiste pad of een geraden adres (958ms)
+  ✓   8 [chromium] › tests/e2e/fotos.spec.ts:145:1 › de server weigert een bestand groter dan 5 MB en een ander type dan jpg of png (499ms)
+  ✓   9 [chromium] › tests/e2e/fotos.spec.ts:187:1 › een bon met foto kan niet worden verwijderd; de foto verwijderen ruimt metadata en bestand op (510ms)
+  ✓  10 [chromium] › tests/e2e/offline.spec.ts:50:1 › offline een bon opslaan, heropenen en na verbinding precies één keer versturen (980ms)
+  ✓  11 [chromium] › tests/e2e/offline.spec.ts:100:1 › een verloren antwoord na een geslaagde eerste poging geeft bij opnieuw versturen geen tweede bon (727ms)
+  ✓  12 [chromium] › tests/e2e/statusovergangen.spec.ts:38:1 › statusflow in de UI: uren vergrendeld na inleveren, terugzetten met reden, historie en factureren (2.8s)
+  ✓  13 [chromium] › tests/e2e/statusovergangen.spec.ts:133:1 › directe API: ongeldige overgangen, vergrendelde uren en onveranderlijke log (164ms)
+  ✓  14 [chromium] › tests/e2e/tenantisolatie.spec.ts:34:1 › niet ingelogd krijgt via de API op elke tabel 0 rijen (14ms)
+  ✓  15 [chromium] › tests/e2e/tenantisolatie.spec.ts:44:1 › A kan een bon van B niet lezen, maken, wijzigen of verwijderen via de API (79ms)
+  ✓  16 [chromium] › tests/e2e/tenantisolatie.spec.ts:111:1 › A krijgt via de UI geen bon van B te zien (890ms)
+  ✓  17 [chromium] › tests/e2e/werkbonflow.spec.ts:30:1 › niet ingelogd wordt naar de loginpagina gestuurd (242ms)
+  ✓  18 [chromium] › tests/e2e/werkbonflow.spec.ts:38:1 › een POST vanaf een andere site wordt geweigerd (4ms)
+  ✓  19 [chromium] › tests/e2e/werkbonflow.spec.ts:47:1 › monteur maakt concept, past aan en levert in; planner keurt goed (1.8s)
+  ✓  20 [chromium] › tests/e2e/werkbonflow.spec.ts:101:1 › planner wijst af; monteur ziet reden, past aan en dient opnieuw in (1.6s)
+  ✓  21 [chromium] › tests/e2e/werkbonflow.spec.ts:128:1 › Tessa werkt bij twee bedrijven en ziet per actief bedrijf de juiste scope (566ms)
+  ✓  22 [chromium] › tests/e2e/werkbonflow.spec.ts:144:1 › eigenaar beheert leden en de laatste eigenaar wordt beschermd (931ms)
+  ✓  23 [chromium] › tests/e2e/werkbonflow.spec.ts:170:1 › monteur krijgt geen toegang tot de teampagina (359ms)
+
+  23 passed (21.0s)
+
+> werkbon@1.0.0 test:export
+> node scripts/test-export.mjs
+
+[functions] Setting up Edge Functions runtime...
+[functions] 2026-12-17T09:43:24.576288953Z Serving functions on http://127.0.0.1:56321/functions/v1/<function-name>
+[functions] 2026-12-17T09:43:24.576326411Z  - http://127.0.0.1:56321/functions/v1/export-week
+2026-12-17T09:43:24.576337369Z Using supabase-edge-runtime-1.81.0 (compatible with Deno v2.1.4)
+[functions] 2026-12-17T09:43:24.872051041Z serving the request with supabase/functions/export-week
+[functions] 2026-12-17T09:43:24.923272533Z serving the request with supabase/functions/export-week
+[functions] 2026-12-17T09:43:25.120964550Z serving the request with supabase/functions/export-week
+[functions] 2026-12-17T09:43:25.133302622Z serving the request with supabase/functions/export-week
+✔ zonder geldig token weigert de functie de export (109.06475ms)
+[functions] 2026-12-17T09:43:25.239160894Z serving the request with supabase/functions/export-week
+[functions] 2026-12-17T09:43:25.254153130Z serving the request with supabase/functions/export-week
+[functions] 2026-12-17T09:43:25.269864823Z serving the request with supabase/functions/export-week
+[functions] 2026-12-17T09:43:25.297468504Z serving the request with supabase/functions/export-week
+✔ monteur, planner en eigenaar B krijgen 403 en eigenaar B exporteert nooit bonnen van A (177.396583ms)
+[functions] 2026-12-17T09:43:25.386896710Z serving the request with supabase/functions/export-week
+[functions] 2026-12-17T09:43:25.388540166Z serving the request with supabase/functions/export-week
+[functions] 2026-12-17T09:43:25.420485677Z serving the request with supabase/functions/export-week
+✔ twee gelijktijdige aanvragen geven één export en geen dubbele regels (110.777125ms)
+✔ de service-role key staat alleen in de secrets van de functie (4.602542ms)
+ℹ tests 4
+ℹ suites 0
+ℹ pass 4
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 475.0595
+
+Running 2 tests using 1 worker
+
+[functions] 2026-12-17T09:43:29.898818257Z serving the request with supabase/functions/export-week
+[functions] 2026-12-17T09:43:30.497829802Z serving the request with supabase/functions/export-week
+  ✓  1 [chromium] › tests/export/ui/export-week.spec.ts:63:1 › eigenaar downloadt de week één keer en ziet daarna gefactureerd (2.3s)
+  ✓  2 [chromium] › tests/export/ui/export-week.spec.ts:115:1 › planner en monteur zien de knop niet en krijgen 403 van de serverroute (738ms)
+
+  2 passed (5.6s)
+[functions] Stopped serving supabase/functions
+
+--- npm run check ---
+
+> werkbon@1.0.0 check
+> astro check
+
+10:43:34 [@astrojs/node] Enabling sessions with filesystem storage
+10:43:34 [vite] Re-optimizing dependencies because vite config has changed
+10:43:35 [content] Syncing content
+10:43:35 [content] Synced content
+10:43:35 [types] Generated 95ms
+10:43:35 [check] Getting diagnostics for Astro files in /Users/reevanabdulahad/.local/share/opencode/worktree/eed9ee41b34f56f2fd9f9ae44a3049a2d0199396/stap-12-opzetten...
+Result (43 files): 
+- 0 errors
+- 0 warnings
+- 0 hints
+
+
+--- npm run build ---
+
+> werkbon@1.0.0 build
+> astro check && astro build
+
+10:43:37 [@astrojs/node] Enabling sessions with filesystem storage
+10:43:37 [content] Syncing content
+10:43:37 [content] Synced content
+10:43:37 [types] Generated 24ms
+10:43:37 [check] Getting diagnostics for Astro files in /Users/reevanabdulahad/.local/share/opencode/worktree/eed9ee41b34f56f2fd9f9ae44a3049a2d0199396/stap-12-opzetten...
+Result (43 files): 
+- 0 errors
+- 0 warnings
+- 0 hints
+
+10:43:39 [@astrojs/node] Enabling sessions with filesystem storage
+10:43:39 [content] Syncing content
+10:43:39 [content] Synced content
+10:43:39 [types] Generated 20ms
+10:43:39 [build] output: "server"
+10:43:39 [build] mode: "server"
+10:43:39 [build] directory: /Users/reevanabdulahad/.local/share/opencode/worktree/eed9ee41b34f56f2fd9f9ae44a3049a2d0199396/stap-12-opzetten/dist/
+10:43:39 [build] adapter: @astrojs/node
+10:43:39 [build] Collecting build info...
+10:43:39 [build] ✓ Completed in 35ms.
+10:43:39 [build] Building server entrypoints...
+10:43:40 [vite] ✓ built in 568ms
+10:43:40 [build] ✓ Completed in 586ms.
+
+ building client (vite) 
+10:43:40 [vite] transforming...
+10:43:40 [vite] ✓ 5 modules transformed.
+10:43:40 [vite] rendering chunks...
+10:43:40 [vite] computing gzip size...
+10:43:40 [vite] dist/client/_astro/AppLayout.astro_astro_type_script_index_0_lang.Be5ZEh6n.js  0.97 kB │ gzip: 0.50 kB
+10:43:40 [vite] dist/client/_astro/bonnen.astro_astro_type_script_index_0_lang.8b9MrdkH.js     1.21 kB │ gzip: 0.63 kB
+10:43:40 [vite] dist/client/_astro/nieuw.astro_astro_type_script_index_0_lang.mQEnGXFq.js      1.45 kB │ gzip: 0.75 kB
+10:43:40 [vite] dist/client/_astro/offline.DHePrr1-.js                                         2.55 kB │ gzip: 1.26 kB
+10:43:40 [vite] ✓ built in 20ms
+
+ prerendering static routes 
+10:43:40 ✓ Completed in 5ms.
+
+10:43:40 [build] Rearranging server assets...
+10:43:40 [build] Server built in 659ms
+10:43:40 [build] Complete!
+
+--- laatste npx supabase db reset ---
+Finished supabase db reset on branch stap-12-opzetten.
+{"version":"","message":"Reset local database.","target":{"kind":"local","host":"127.0.0.1","port":56322}}
